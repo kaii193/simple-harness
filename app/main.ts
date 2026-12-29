@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { Conflict, Harness, jsonlSink, type PendingApproval, SqliteStore } from "../src/index.ts";
-import { ApprovalMode, isSafe, MODES } from "./approval/approval-mode.ts";
+import { ALWAYS_ASK, ApprovalMode, isSafe, MODES } from "./approval/approval-mode.ts";
 import { credentialsFrom, webSearchKeyFrom } from "./auth/credentials.ts";
 import { type CommandContext, commandRows, runCommand } from "./commands.ts";
 import { pastChats } from "./history/chats.ts";
@@ -115,7 +115,7 @@ async function isApproved({ tool, summary }: PendingApproval): Promise<boolean> 
   screen.showApproval(summary, { isAuto });
   if (isAuto) return true;
   const { always, alwaysSafe } = text.run.choices;
-  const reply = await input.approve(isSafe(tool) ? alwaysSafe : always);
+  const reply = await input.approve(ALWAYS_ASK.has(tool) ? null : isSafe(tool) ? alwaysSafe : always);
   if (reply === "always") approvalMode.use(isSafe(tool) ? "safe" : "all");
   return reply !== "no";
 }

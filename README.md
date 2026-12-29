@@ -158,7 +158,8 @@ App không tự trừ credit, chỉ đếm token. Lỗi mạng hoặc lỗi serv
 | `tools/files.ts` | Liệt kê, đọc, ghi, sửa file trong thư mục đó |
 | `tools/file-helper.ts` | Agent con đọc nhiều file rồi trả lời một câu hỏi |
 | `tools/mcp.ts` | Đọc `mcp.json` và nối các máy chủ trong đó |
-| `tools/sandbox.ts` | Chạy lệnh trên bản sao của thư mục làm việc, không mạng; bật sẵn, đổi bằng `/sandbox` |
+| `tools/sandbox.ts` | `run_command`: chạy trên bản sao, không mạng. `run_online_command`: như trên nhưng tới được các địa chỉ bạn duyệt. `run_program`: chương trình thật trên máy (`git`, `npm`), không cách ly. Hai tool sau luôn hỏi. Bật sẵn, đổi bằng `/sandbox` |
+| `sandbox/real-program.ts` | Chạy chương trình thật, không đưa API key trong `.env` vào biến môi trường của nó, dừng cả tiến trình con khi bấm esc |
 | `sandbox/light-shell.ts` | Cách chạy chính: `just-bash` (có sẵn Python và JavaScript) trong một tiến trình Node bị khoá quyền |
 | `sandbox/linux-shell.ts` | Dự phòng khi cần chương trình thật như `git`: bubblewrap trên Linux. Trên Windows phải bật `SANDBOX_WSL=on` để chạy qua WSL; đang tắt sẵn vì từng làm Ubuntu trong WSL bị kẹt |
 | `tools/web.ts` | Tìm web và đọc trang qua Tavily; chỉ bật khi có `TAVILY_API_KEY`, luôn hỏi trước |
@@ -197,7 +198,7 @@ Mỗi bản harness chỉ là một hàm tạo `Harness` với phần riêng c�
 
 ## Chưa có
 
-- Lõi không cách ly tool: tool chạy với quyền của tiến trình. Riêng `run_command` của app chạy trong sandbox; đừng thêm tool shell khác khi chưa cách ly.
+- Lõi không cách ly tool: tool chạy với quyền của tiến trình. Trong app, `run_command` và `run_online_command` chạy trong sandbox, còn `run_program` thì không: nó đọc và sửa được mọi thứ bạn làm được, nên lần nào cũng hỏi.
 - Tool trong một lượt chạy lần lượt, chưa song song.
 - Lịch sử quá dài thì bỏ bước cũ, chưa tóm tắt.
 - Đếm token theo số endpoint trả về. Endpoint không trả thì giới hạn token không có tác dụng; giới hạn số bước và thời gian vẫn có.

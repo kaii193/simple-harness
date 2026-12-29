@@ -6,7 +6,7 @@ export interface Finished {
 }
 
 const MAX_KEPT_CHARS = 10_000;
-const KILLED = 137;
+export const KILLED = 137;
 const PASSED_ON = ["PATH", "Path", "SystemRoot", "SystemDrive", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA"];
 
 export function runProgram(command: string, args: readonly string[], signal: AbortSignal): Promise<Finished | null> {
@@ -21,7 +21,7 @@ export function runProgram(command: string, args: readonly string[], signal: Abo
   });
 }
 
-class KeptOutput {
+export class KeptOutput {
   #start = "";
   #end = "";
   #dropped = 0;

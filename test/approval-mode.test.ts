@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { ApprovalMode } from "../app/approval/approval-mode.ts";
 
-const TOOLS = ["write_file", "edit_file", "run_command", "web_search", "read_page", "cancel_order", "docs__delete", "remember", "forget"];
+const TOOLS = ["write_file", "edit_file", "run_command", "web_search", "read_page", "cancel_order", "docs__delete", "remember", "forget", "run_online_command", "run_program"];
 
 function file(t: TestContext): string {
   const folder = mkdtempSync(join(tmpdir(), "approval-"));
@@ -13,14 +13,14 @@ function file(t: TestContext): string {
   return join(folder, "approval.json");
 }
 
-test("each mode approves only what it promises, and notes are always asked about", (t) => {
+test("each mode approves only what it promises, and notes, online commands and real programs are always asked about", (t) => {
   const mode = new ApprovalMode(file(t));
   const allowed = () => TOOLS.filter((tool) => mode.allows(tool));
   assert.deepEqual([mode.current, allowed()], ["ask", []]);
   mode.useNext();
   assert.deepEqual([mode.current, allowed()], ["safe", ["write_file", "edit_file", "run_command"]]);
   mode.useNext();
-  assert.deepEqual([mode.current, allowed()], ["all", TOOLS.slice(0, -2)]);
+  assert.deepEqual([mode.current, allowed()], ["all", TOOLS.slice(0, -4)]);
   mode.useNext();
   assert.equal(mode.current, "ask");
 });

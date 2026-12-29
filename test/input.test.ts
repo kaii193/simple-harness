@@ -93,6 +93,15 @@ test("only a clear yes approves", async () => {
   }
 });
 
+test("an approval that is always asked offers no way to stop asking", async () => {
+  for (const [typed, expected] of [["1", "yes"], ["2", "no"], [`${DOWN}\r`, "no"]] as const) {
+    const { input, press } = keyboard();
+    const reply = input.approve(null);
+    press(typed);
+    assert.equal(await reply, expected);
+  }
+});
+
 test("escape interrupts only while something is running", async () => {
   const { input, press, counts } = keyboard();
   let interrupts = 0;

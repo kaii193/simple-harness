@@ -3,9 +3,13 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Harness, ScriptedModel } from "../src/index.ts";
 import { runInLightShell } from "../app/sandbox/light-shell.ts";
 import { runInLinux } from "../app/sandbox/linux-shell.ts";
+import { runOnComputer } from "../app/sandbox/real-program.ts";
 import { en } from "../app/text/en.ts";
 import { sandboxTools, type Shells } from "../app/tools/sandbox.ts";
 import { copyVisibleFiles } from "../app/workspace/visible-copy.ts";
@@ -20,11 +24,15 @@ function folder(t: TestContext): string {
   return root;
 }
 
-async function run(root: string, command: string, shells?: Shells) {
-  const model = new ScriptedModel([[["run_command", { command }]], "end"]);
-  const harness = new Harness({ model, tools: sandboxTools(new Workspace(root, "."), en, shells) });
+async function run(root: string, command: string, shells?: Partial<Shells>) {
+  return use("run_command", { command }, root, shells);
+}
+
+async function use(tool: string, args: Record<string, unknown>, root: string, shells: Partial<Shells> = {}) {
+  const model = new ScriptedModel([[[tool, args]], "end"]);
+  const harness = new Harness({ model, tools: sandboxTools(new Workspace(root, "."), en, { light, linux: runInLinux, computer: runOnComputer, ...shells }) });
   const asked = await harness.run("go", { actor: "me" });
-  assert.match(asked.approval!.summary, /in the sandbox/);
+  assert.match(asked.approval!.summary, tool === "run_program" ? /THIS COMPUTER/ : /in the sandbox/i);
   await harness.answer(asked.sessionId, asked.approval!.id, true, { actor: "me" });
   return JSON.parse(model.requests[1]!.messages.at(-1)!.content);
 }
@@ -75,6 +83,62 @@ except Exception as error: print('offline')
   assert.match(python.result.output, /in a\.txt\n 42 .*'workspace'.* -1\n(FileNotFoundError\n){3}offline/);
   const js = await run(root, `js-exec -c "console.log(6 * 7); fetch('http://1.1.1.1').then(() => console.log('ONLINE'), () => console.log('offline'))"`, shells);
   assert.match(js.result.output, /42\noffline/);
+});
+
+test("an online command reaches only the approved sites and methods", async (t) => {
+  const root = folder(t);
+  const seen: string[] = [];
+  const serve = async (reply: string, location?: () => string) => {
+    const server = createServer((request, response) => {
+      seen.push(`${reply} ${request.method} ${request.url}`);
+      if (location && request.url === "/away") response.writeHead(302, { location: location() });
+      response.end(reply);
+    });
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    t.after(() => server.close());
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  };
+  const other = await serve("other");
+  const approved = await serve("approved", () => `${other}/redirected`);
+  const command = `curl -s ${approved}/health; curl -s ${other}/direct; curl -sL ${approved}/away; curl -s -X POST -d @a.txt ${approved}/post; echo end`;
+  const { result } = await use("run_online_command", { command, sites: [`${approved}/health`], methods: ["GET"] }, root);
+  assert.match(result.output, /approved/);
+  assert.match(result.output, /end/);
+  assert.deepEqual(seen, ["approved GET /health", "approved GET /away"]);
+  await use("run_online_command", { command: `curl -s -X POST -d x ${approved}/post`, sites: [approved], methods: ["POST"] }, root);
+  assert.equal(seen.at(-1), "approved POST /post");
+  for (const sites of [[], ["file:///etc"], ["example.com"]]) {
+    assert.equal((await use("run_online_command", { command: "ls", sites, methods: ["GET"] }, root, { light: mustNotRun })).outcome, "failed");
+  }
+});
+
+test("a real program works in the real folder, says so first, and does not get the app's keys", async (t) => {
+  const root = folder(t);
+  process.env.DEEPSEEK_API_KEY_TEST = "TOP-SECRET";
+  t.after(() => { delete process.env.DEEPSEEK_API_KEY_TEST; });
+  const script = "require('fs').writeFileSync('made.txt','x');console.log(process.cwd(),JSON.stringify(process.env));process.exit(4)";
+  const { outcome, result } = await use("run_program", { command: `node -e "${script}"` }, root);
+  assert.deepEqual([outcome, result.exitCode], ["done", 4]);
+  assert.ok(existsSync(join(root, "made.txt")));
+  assert.doesNotMatch(result.output, /TOP-SECRET/);
+  assert.equal((await use("run_program", { command: "echo a\necho b" }, root, { computer: mustNotRun })).outcome, "failed");
+});
+
+test("interrupting a real program stops the programs it started too", async (t) => {
+  const root = folder(t);
+  const beat = join(root, "beat.txt");
+  writeFileSync(join(root, "child.cjs"), "setInterval(()=>require('fs').appendFileSync('beat.txt','.'),50)");
+  writeFileSync(join(root, "parent.cjs"), "require('child_process').spawn(process.execPath,['child.cjs'],{stdio:'inherit'});setInterval(()=>{},1000)");
+  const interruption = new AbortController();
+  const running = runOnComputer("node parent.cjs", root, interruption.signal);
+  for (let tries = 0; !existsSync(beat) && tries < 100; tries += 1) await sleep(100);
+  assert.ok(existsSync(beat));
+  interruption.abort();
+  assert.equal(await running, null);
+  await sleep(300);
+  const size = readFileSync(beat).length;
+  await sleep(500);
+  assert.equal(readFileSync(beat).length, size);
 });
 
 test("an endless loop in the light shell stops by itself", async (t) => {

@@ -1,9 +1,9 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { ALWAYS_ASK } from "../tools/memory.ts";
 
 export const MODES = ["ask", "safe", "all"] as const;
 export type Mode = (typeof MODES)[number];
 
+export const ALWAYS_ASK: ReadonlySet<string> = new Set(["remember", "forget", "run_online_command", "run_program"]);
 const SAFE_TOOLS: ReadonlySet<string> = new Set(["write_file", "edit_file", "run_command"]);
 
 export class ApprovalMode {
