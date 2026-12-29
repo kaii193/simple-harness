@@ -1,0 +1,25 @@
+{
+  "name": "agent-harness",
+  "version": "0.1.0",
+  "description": "A small agent harness core to build specific harnesses on",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=24" },
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "files": ["dist"],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/*.test.ts\"",
+    "check": "npm run typecheck && npm test",
+    "demo": "node examples/demo.ts",
+    "live": "node examples/live.ts",
+    "start": "node --env-file=.env app/main.ts deepseek",
+    "chat": "node --env-file=.env app/main.ts deepseek",
+    "chat:glm": "node --env-file=.env app/main.ts glm",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

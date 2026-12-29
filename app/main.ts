@@ -1,0 +1,221 @@
+import { mkdirSync } from "node:fs";
+import { ChatCompletionsModel, Conflict, Harness, jsonlSink, type Model, type PendingApproval, SqliteStore } from "../src/index.ts";
+import { type Credential, credentialsFrom, webSearchKeyFrom } from "./auth/credentials.ts";
+import { type CommandContext, commandRows, runCommand } from "./commands.ts";
+import { OUT_OF_CREDIT_CODES } from "./credit/trouble.ts";
+import { pastChats } from "./history/chats.ts";
+import { MemoryFile, withMemory } from "./memory/memory-file.ts";
+import { displayName } from "./models/display-name.ts";
+import { SwitchModel } from "./models/switch-model.ts";
+import { UsageMeter } from "./quota/usage-meter.ts";
+import { en } from "./text/en.ts";
+import { textFrom } from "./text/language.ts";
+import { fileTools } from "./tools/files.ts";
+import { ALWAYS_ASK, memoryTools } from "./tools/memory.ts";
+import { orderTools } from "./tools/orders.ts";
+import { printableLine } from "./tools/printable.ts";
+import { webTools } from "./tools/web.ts";
+import { PlainInput } from "./ui/plain-input.ts";
+import { withResultNotes } from "./ui/result-notes.ts";
+import { RichInput } from "./ui/rich-input.ts";
+import { Screen } from "./ui/screen.ts";
+import { paint } from "./ui/theme.ts";
+import { fit } from "./ui/width.ts";
+import { Workspace } from "./workspace/workspace.ts";
+
+const DATA_FOLDER = "data";
+const WORKSPACE_FOLDER = "workspace";
+const MEMORY_PATH = "MEMORY.md";
+const LOG_PATH = `${DATA_FOLDER}/live.jsonl`;
+const ACTOR = "me";
+const MAX_TITLE_WIDTH = 50;
+const WORKSPACE_COMMAND = /^\/workspace(?:\s+|$)/;
+
+function modelFor({ provider, baseUrl, apiKey, model }: Credential): Model {
+  const extra = provider === "deepseek" ? { thinking: { type: "disabled" } } : {};
+  return new ChatCompletionsModel({ baseUrl, apiKey, model, extra, noRetryCodes: OUT_OF_CREDIT_CODES });
+}
+
+function orExit<T>(load: () => T, explain: (reason: string) => string): T {
+  try {
+    return load();
+  } catch (error) {
+    console.error(explain(error instanceof Error ? error.message : String(error)));
+    process.exit(1);
+  }
+}
+
+const text = orExit(() => textFrom(process.env), en.start.failed);
+const credentials = orExit(() => credentialsFrom(process.env, process.argv[2] ?? "deepseek", text.settings), text.start.failed);
+const webSearchKey = webSearchKeyFrom(process.env);
+const screen = new Screen(process.stdout, text);
+mkdirSync(DATA_FOLDER, { recursive: true });
+const meter = new UsageMeter(`${DATA_FOLDER}/usage.db`, new Map(credentials.map(({ name, dailyTokens }) => [name, dailyTokens])));
+const model: SwitchModel = new SwitchModel(new Map(credentials.map((credential) => [credential.name, modelFor(credential)])), meter, text.keys,
+  (from, to, reason) => screen.showSwitch(displayName(from, model.names), displayName(to, model.names), reason));
+const workspace = new Workspace(WORKSPACE_FOLDER, ".");
+const memory = new MemoryFile(MEMORY_PATH);
+const store = new SqliteStore(`${DATA_FOLDER}/live.db`);
+const tools = [
+  ...orderTools(text), ...fileTools(workspace, text), ...memoryTools(memory, text),
+  ...(webSearchKey ? webTools(webSearchKey, text) : []),
+];
+const harness = new Harness({
+  model,
+  tools: withResultNotes(tools, text.notes, (note) => screen.noteResult(note)),
+  store,
+  context: withMemory(memory),
+  sinks: [jsonlSink(LOG_PATH), (event) => screen.showEvent(event)],
+  limits: { maxToolChars: 60_000 },
+  system: text.systemPrompt(new Date()),
+});
+const context: CommandContext = { model, credentials, memory, hasWebSearch: webSearchKey !== null, text, confirmation: { isAuto: false } };
+const { confirmation } = context;
+const isInteractive = process.stdin.isTTY && process.stdout.isTTY;
+const input = isInteractive ? new RichInput(process.stdin, process.stdout, text, quit) : new PlainInput(process.stdin, process.stdout, text);
+
+function quit(): never {
+  input.close();
+  process.exit();
+}
+
+async function isApproved({ tool, summary }: PendingApproval): Promise<boolean> {
+  const isAuto = confirmation.isAuto && !ALWAYS_ASK.has(tool);
+  screen.showApproval(summary, { isAuto });
+  if (isAuto) return true;
+  const reply = await input.approve();
+  if (reply === "always") confirmation.isAuto = true;
+  return reply !== "no";
+}
+
+async function answerQuestion(question: string, previous: string | undefined): Promise<string> {
+  const interruption = new AbortController();
+  const options = { actor: ACTOR, signal: interruption.signal, onText: (piece: string) => screen.showText(piece) };
+  const watched = async <T>(run: () => Promise<T>) => {
+    const stopWatching = input.watchRun({
+      onInterrupt: () => {
+        interruption.abort();
+        screen.stopText();
+      },
+      onHurry: () => screen.hurryText(),
+    });
+    try {
+      return await run();
+    } finally {
+      stopWatching();
+    }
+  };
+  screen.startRun();
+  let result = await watched(() => previous ? harness.send(previous, question, options) : harness.run(question, options));
+  while (result.approval) {
+    const { sessionId, approval } = result;
+    const isAccepted = await isApproved(approval);
+    screen.startThinking();
+    result = await watched(() => harness.answer(sessionId, approval.id, isAccepted, options));
+  }
+  await watched(() => screen.showEnd(result));
+  return result.sessionId;
+}
+
+async function chosenChat(): Promise<string | undefined> {
+  const chats = (await pastChats(store, LOG_PATH, ACTOR)).filter(({ sessionId }) => sessionId !== current);
+  if (!chats.length) {
+    screen.line(`  ${text.commands.noChats}`);
+    return undefined;
+  }
+  screen.line(`  ${paint.strong(text.commands.pickChat)}`);
+  const chosen = await input.pick(chats.map(({ title, questions, lastUsed }) => {
+    const time = lastUsed?.toLocaleString(text.locale, { dateStyle: "short", timeStyle: "short" }) ?? "";
+    return text.commands.chat(fit(printableLine(title), MAX_TITLE_WIDTH), questions, time);
+  }));
+  const chat = chosen === null ? undefined : chats[chosen];
+  if (!chat) return undefined;
+  screen.clear();
+  welcome();
+  screen.line();
+  screen.showQuestion(chat.lastQuestion);
+  screen.showAnswer(chat.lastAnswer);
+  return chat.sessionId;
+}
+
+async function chooseModel(): Promise<void> {
+  const slots = model.status();
+  screen.line(`  ${paint.strong(text.commands.pickModel)}`);
+  const chosen = await input.pick(slots.map(({ name, state, isReady }) => {
+    const id = credentials.find((credential) => credential.name === name)?.model ?? "";
+    return `${displayName(name, model.names)} · ${id}${isReady ? "" : ` · ${state}`}`;
+  }), slots.findIndex(({ isCurrent }) => isCurrent));
+  const slot = chosen === null ? undefined : slots[chosen];
+  if (!slot) return;
+  model.use(slot.name);
+  screen.line(`  ${paint.good("√")} ${text.commands.using(displayName(model.current, model.names))}`);
+}
+
+async function chooseWorkspace(typed: string): Promise<void> {
+  const { commands } = text;
+  const wanted = typed || await usedWorkspace();
+  const problem = wanted && workspace.use(wanted);
+  if (problem) {
+    const reason = problem === "missing" ? commands.folderMissing(printableLine(typed)) : commands.folderOfApp;
+    screen.line(paint.bad(`  × ${reason}`));
+    return;
+  }
+  screen.line(`  ${commands.folderNow(workspace.root)}`);
+  if (!typed) screen.line(paint.quiet(`  ${commands.folderHint}`));
+}
+
+async function usedWorkspace(): Promise<string | undefined> {
+  const folders = workspace.used;
+  if (folders.length === 1) return undefined;
+  screen.line(`  ${paint.strong(text.commands.pickFolder)}`);
+  const chosen = await input.pick(folders, folders.indexOf(workspace.root));
+  return chosen === null ? undefined : folders[chosen];
+}
+
+function welcome(): void {
+  screen.line();
+  screen.welcome();
+}
+
+let current: string | undefined;
+welcome();
+for (;;) {
+  screen.line();
+  const asked = await input.ask({
+    footer: () => text.input.footer(confirmation.isAuto),
+    commands: commandRows(text),
+    onToggleAuto: () => { confirmation.isAuto = !confirmation.isAuto; },
+  });
+  const question = asked?.trim();
+  if (question === undefined || question === "exit" || question === "/exit") quit();
+  if (!question) continue;
+  if (question === "/clear") {
+    current = undefined;
+    screen.clear();
+    welcome();
+    continue;
+  }
+  if (isInteractive) screen.showQuestion(question);
+  if (question === "/resume") {
+    current = await chosenChat() ?? current;
+    continue;
+  }
+  if (question === "/model") {
+    await chooseModel();
+    continue;
+  }
+  if (WORKSPACE_COMMAND.test(question)) {
+    await chooseWorkspace(question.replace(WORKSPACE_COMMAND, ""));
+    continue;
+  }
+  if (question.startsWith("/")) {
+    screen.line(await runCommand(question, context));
+    continue;
+  }
+  try {
+    current = await answerQuestion(question, current);
+  } catch (error) {
+    if (!(error instanceof Conflict)) throw error;
+    screen.line(paint.warning(`  ! ${text.commands.busyChat}`));
+  }
+}
