@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { hostname } from "node:os";
 import { DatabaseSync } from "node:sqlite";
-import type { Args, Session, Status } from "./types.ts";
+import type { Args, Message, Session, Status } from "./types.ts";
 
 /** Another process moved this session first. Stop; run nothing. */
 export class Conflict extends Error {}
@@ -68,6 +68,8 @@ export class SqliteStore implements Store {
       PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS sessions (
         id TEXT PRIMARY KEY, version INTEGER NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS messages (
+        session_id TEXT NOT NULL, position INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (session_id, position));
       CREATE TABLE IF NOT EXISTS approvals (
         id TEXT PRIMARY KEY, session_id TEXT NOT NULL, actor TEXT NOT NULL, tool TEXT NOT NULL,
         digest TEXT NOT NULL, summary TEXT NOT NULL, state TEXT NOT NULL, expires_at INTEGER NOT NULL);
@@ -78,18 +80,41 @@ export class SqliteStore implements Store {
   }
 
   async load(sessionId: string): Promise<Session | null> {
-    const row = this.#db.prepare("SELECT version, body FROM sessions WHERE id = ?").get(sessionId);
-    return row ? { ...(JSON.parse(String(row.body)) as Session), version: Number(row.version) } : null;
+    return this.#together("BEGIN", () => {
+      const row = this.#db.prepare("SELECT version, body FROM sessions WHERE id = ?").get(sessionId);
+      if (!row) return null;
+      const messages = this.#db.prepare("SELECT body FROM messages WHERE session_id = ? ORDER BY position").all(sessionId)
+        .map(({ body }) => JSON.parse(String(body)) as Message);
+      return { messages, ...JSON.parse(String(row.body)), version: Number(row.version) } as Session;
+    });
   }
 
   async save(session: Session): Promise<void> {
-    const body = JSON.stringify(session);
-    const { changes } = session.version === 0
-      ? this.#db.prepare("INSERT OR IGNORE INTO sessions VALUES (?, 1, ?, ?)").run(session.id, session.status, body)
-      : this.#db.prepare("UPDATE sessions SET version = version + 1, status = ?, body = ? WHERE id = ? AND version = ?")
-        .run(session.status, body, session.id, session.version);
-    if (Number(changes) !== 1) throw new Conflict(`session ${session.id} was changed by another process`);
+    const { messages, ...rest } = session;
+    const body = JSON.stringify(rest);
+    this.#together("BEGIN IMMEDIATE", () => {
+      const { changes } = session.version === 0
+        ? this.#db.prepare("INSERT OR IGNORE INTO sessions VALUES (?, 1, ?, ?)").run(session.id, session.status, body)
+        : this.#db.prepare("UPDATE sessions SET version = version + 1, status = ?, body = ? WHERE id = ? AND version = ?")
+          .run(session.status, body, session.id, session.version);
+      if (Number(changes) !== 1) throw new Conflict(`session ${session.id} was changed by another process`);
+      const stored = Number(this.#db.prepare("SELECT count(*) AS stored FROM messages WHERE session_id = ?").get(session.id)?.stored);
+      const add = this.#db.prepare("INSERT INTO messages VALUES (?, ?, ?)");
+      messages.slice(stored).forEach((message, index) => add.run(session.id, stored + index, JSON.stringify(message)));
+    });
     session.version += 1;
+  }
+
+  #together<T>(begin: "BEGIN" | "BEGIN IMMEDIATE", work: () => T): T {
+    this.#db.exec(begin);
+    try {
+      const result = work();
+      this.#db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   async requestApproval(request: ApprovalRequest): Promise<void> {

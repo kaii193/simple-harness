@@ -4,6 +4,7 @@ export * from "./events.ts";
 export * from "./harness.ts";
 export * from "./model.ts";
 export * from "./policy.ts";
+export * from "./postgres-store.ts";
 export * from "./schema.ts";
 export * from "./store.ts";
 export type { SummaryOptions } from "./summary.ts";
