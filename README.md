@@ -127,7 +127,10 @@ App không tự trừ credit, chỉ đếm token. Lỗi mạng hoặc lỗi serv
 | `tools.ts`, `schema.ts` | Khai báo tool, kiểm tham số lúc chạy |
 | `summary.ts` | Tóm tắt phần cũ của cuộc chat dài; bản gốc vẫn giữ trong store |
 | `policy.ts` | Cho chạy, hỏi người, hay từ chối |
-| `store.ts` | Checkpoint, phê duyệt và khoá phiên (SQLite) |
+| `store.ts` | Checkpoint, phê duyệt và khoá phiên (SQLite); mỗi lần lưu chỉ ghi thêm tin nhắn mới |
+| `postgres-store.ts` | Như trên nhưng cho nhiều máy: `new PostgresStore(pool)` với `Pool` của gói `pg`, gọi `createTables()` một lần |
+| `mcp.ts` | Nối máy chủ MCP qua stdio, biến tool của nó thành tool của harness; tool luôn phải hỏi trừ khi ghi trong `readOnly` |
+| `subagent.ts` | Agent con dưới dạng một tool: chung ngân sách token, không làm được việc cần người duyệt |
 | `context.ts` | Chọn phần lịch sử model được thấy |
 | `events.ts` | Log từng bước, che trường nhạy cảm |
 | `evals.ts` | Chạy bộ ca nhiều lần và đếm tỉ lệ đạt |
@@ -152,6 +155,9 @@ App không tự trừ credit, chỉ đếm token. Lỗi mạng hoặc lỗi serv
 | `workspace/undo-log.ts` | Giữ bản cũ của 50 lần sửa file gần nhất trong `data/undo/` |
 | `memory/remembered-notes.ts` | Đưa ghi chú vào prompt; ghi chú đổi giữa chừng thì nối ở cuối để không mất cache |
 | `tools/files.ts` | Liệt kê, đọc, ghi, sửa file trong thư mục đó |
+| `tools/file-helper.ts` | Agent con đọc nhiều file rồi trả lời một câu hỏi |
+| `tools/mcp.ts` | Đọc `mcp.json` và nối các máy chủ trong đó |
+| `tools/sandbox.ts` | Chạy lệnh trong Docker trên bản sao của thư mục làm việc, không mạng; chỉ bật khi có `SANDBOX_IMAGE`, luôn hỏi trước |
 | `tools/web.ts` | Tìm web và đọc trang qua Tavily; chỉ bật khi có `TAVILY_API_KEY`, luôn hỏi trước |
 
 | Khác | Việc |
@@ -162,6 +168,7 @@ App không tự trừ credit, chỉ đếm token. Lỗi mạng hoặc lỗi serv
 | `workspace/` | File agent được phép đọc, ghi |
 | `MEMORY.md` | Ghi chú AI đọc ở mọi cuộc trò chuyện; tự tạo khi có ghi chú đầu tiên, sửa tay được |
 | `LEARNED.md` | Ghi chú app tự học, tách khỏi `MEMORY.md`; sửa hoặc xoá tay được |
+| `mcp.json` | Máy chủ MCP cần nối, tự tạo khi cần: `{ "mcpServers": { "tên": { "command": "npx", "args": ["-y", "gói"], "env": {}, "only": [], "readOnly": [] } } }`; bỏ `only` để lấy mọi tool |
 | `data/` | Phiên, log và số token đã dùng; tự tạo khi chạy |
 
 ## Những điều được bảo đảm

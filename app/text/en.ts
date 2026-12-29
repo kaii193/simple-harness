@@ -7,6 +7,8 @@ const tools: Record<string, string> = {
   read_file: "Read file",
   write_file: "Write file",
   edit_file: "Edit file",
+  run_command: "Run in sandbox",
+  look_through_files: "Look through files",
   web_search: "Search web",
   read_page: "Open page",
   get_order: "Read order",
@@ -31,6 +33,8 @@ export const en = {
   explainError: (error: string) => inEnglish(error, tools),
   start: {
     failed: (reason: string) => `Could not start: ${reason}`,
+    mcpUnreadable: (path: string) => `${path} could not be read, so no MCP server is used`,
+    mcpFailed: (name: string, reason: string) => `MCP server ${name} is not available: ${reason}`,
     welcome: (hour: number) => {
       const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
       return `${greeting}! I'm ${APP_NAME}. What are we doing today?`;
@@ -74,6 +78,7 @@ export const en = {
   notes: {
     files: (amount: number) => count(amount, "file"),
     linesRead: (amount: number) => `${count(amount, "line")} read`,
+    exitCode: (code: number) => code ? `Ended with error code ${code}` : "Finished",
     linesChanged: (added: number, removed: number) => `${count(added, "line")} added, ${removed} removed`,
     linesWritten: (amount: number) => `${count(amount, "line")} written`,
     chats: (amount: number) => count(amount, "chat"),
@@ -145,6 +150,8 @@ export const en = {
     replace: (name: string, bytes: number) => `REPLACE ${name}, now ${bytes} bytes`,
     badPath: (name: string) => `Invalid path, will be refused: ${name}`,
     characters: (amount: number) => count(amount, "character"),
+    runCommand: (command: string) => `Run in the sandbox, on a copy of the workspace, without internet:\n${command}`,
+    useMcp: (name: string, args: string) => `Use ${name} with:\n${args}`,
     edit: (name: string) => `Edit ${name}`,
     more: (lines: number) => `... ${count(lines, "more line")}`,
     cut: (characters: number) => ` [${count(characters, "more character")}]`,

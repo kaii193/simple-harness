@@ -354,6 +354,7 @@ export class Harness {
         tool.run(call.arguments, {
           actor: session.actor, sessionId: session.id, idempotencyKey: `${session.id}:${call.id}`,
           signal, secrets: options.secrets ?? {},
+          budget: { tokensLeft: () => this.limits.maxTokens - session.usage.tokens, spend: (used) => countTokens(session, used) },
         })) ?? null;
       JSON.stringify(output);
       return { outcome: "done", output };
@@ -517,7 +518,7 @@ function infoOf(session: Session, { id, name, arguments: args }: ToolCall): Tool
   return { tool: name, args, callId: id, sessionId: session.id, actor: session.actor };
 }
 
-function countTokens(session: Session, { tokens, split }: Reply): void {
+function countTokens(session: Session, { tokens, split }: Pick<Reply, "tokens" | "split">): void {
   session.usage.tokens += tokens;
   session.totalTokens += tokens;
   if (split) session.usage.split = sumOf(session.usage.split, split);

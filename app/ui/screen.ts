@@ -252,7 +252,7 @@ function paintDiff(row: string): string {
 
 function subjectOf(args: unknown): string {
   if (typeof args !== "object" || args === null) return "";
-  const { path, query, url, id, note } = args as Record<string, unknown>;
-  const subject = [path, query, url, id, note].find((value) => typeof value === "string");
+  const { path, query, url, id, note, command, task } = args as Record<string, unknown>;
+  const subject = [path, query, url, id, note, command, task].find((value) => typeof value === "string");
   return typeof subject === "string" ? ` (${fit(printableLine(subject), MAX_SUBJECT_CHARS)})` : "";
 }

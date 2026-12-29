@@ -7,6 +7,8 @@ const tools = {
   read_file: "Đọc file",
   write_file: "Ghi file",
   edit_file: "Sửa file",
+  run_command: "Chạy trong sandbox",
+  look_through_files: "Đọc nhiều file",
   web_search: "Tìm web",
   read_page: "Đọc trang",
   get_order: "Xem đơn",
@@ -22,6 +24,8 @@ export const vi: Text = {
   explainError: (error) => inVietnamese(error, tools),
   start: {
     failed: (reason) => `Không mở được app: ${reason}`,
+    mcpUnreadable: (path) => `Không đọc được ${path} nên không dùng máy chủ MCP nào`,
+    mcpFailed: (name, reason) => `Không dùng được máy chủ MCP ${name}: ${reason}`,
     welcome: (hour) => {
       const greeting = hour < 11 ? "Chào buổi sáng" : hour < 13 ? "Chào buổi trưa" : hour < 18 ? "Chào buổi chiều" : "Chào buổi tối";
       return `${greeting}! Mình là ${APP_NAME}. Hôm nay mình làm gì nào?`;
@@ -65,6 +69,7 @@ export const vi: Text = {
   notes: {
     files: (amount) => `${amount} file`,
     linesRead: (amount) => `đã đọc ${amount} dòng`,
+    exitCode: (code) => code ? `Kết thúc với mã lỗi ${code}` : "Đã chạy xong",
     linesChanged: (added, removed) => `thêm ${added} dòng, bỏ ${removed} dòng`,
     linesWritten: (amount) => `đã ghi ${amount} dòng`,
     chats: (amount) => `${amount} cuộc trò chuyện`,
@@ -140,6 +145,8 @@ export const vi: Text = {
     replace: (name, bytes) => `GHI ĐÈ ${name}, đang có ${bytes} byte`,
     badPath: (name) => `Đường dẫn không hợp lệ, sẽ bị từ chối: ${name}`,
     characters: (count) => `${count} ký tự`,
+    runCommand: (command) => `Chạy trong sandbox, trên bản sao của thư mục làm việc, không có mạng:\n${command}`,
+    useMcp: (name, args) => `Dùng ${name} với:\n${args}`,
     edit: (name) => `Sửa ${name}`,
     more: (lines) => `... còn ${lines} dòng nữa`,
     cut: (characters) => ` [còn ${characters} ký tự]`,

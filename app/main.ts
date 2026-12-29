@@ -12,11 +12,14 @@ import { SwitchModel } from "./models/switch-model.ts";
 import { UsageMeter } from "./quota/usage-meter.ts";
 import { en } from "./text/en.ts";
 import { textFrom } from "./text/language.ts";
+import { fileHelper } from "./tools/file-helper.ts";
 import { fileTools } from "./tools/files.ts";
 import { historyTools } from "./tools/history.ts";
+import { mcpTools } from "./tools/mcp.ts";
 import { ALWAYS_ASK, memoryTools } from "./tools/memory.ts";
 import { orderTools } from "./tools/orders.ts";
 import { printableLine } from "./tools/printable.ts";
+import { sandboxTools } from "./tools/sandbox.ts";
 import { webTools } from "./tools/web.ts";
 import { PlainInput } from "./ui/plain-input.ts";
 import { resultNotes } from "./ui/result-notes.ts";
@@ -32,6 +35,7 @@ const DATA_FOLDER = "data";
 const WORKSPACE_FOLDER = "workspace";
 const MEMORY_PATH = "MEMORY.md";
 const LEARNED_PATH = "LEARNED.md";
+const MCP_PATH = "mcp.json";
 const LEARN_AFTER_IDLE_MS = 30_000;
 const SUMMARY = { atChars: 150_000, keepChars: 40_000 };
 const LOG_PATH = `${DATA_FOLDER}/live.jsonl`;
@@ -65,12 +69,17 @@ const notes = new RememberedNotes(memory, learned);
 const undo = new UndoLog(`${DATA_FOLDER}/undo`);
 const store = new SqliteStore(`${DATA_FOLDER}/live.db`);
 const earlierChats = () => pastChats(store, LOG_PATH, ACTOR);
+const log = jsonlSink(LOG_PATH);
+const inWorkspace = fileTools(workspace, undo, text);
+const sandboxImage = process.env.SANDBOX_IMAGE?.trim();
+const fromServers = await mcpTools(MCP_PATH, text);
 const tools = [
   ...historyTools(earlierChats, text),
-  ...orderTools(text), ...fileTools(workspace, undo, text), ...memoryTools(memory, learned, text),
+  ...orderTools(text), ...inWorkspace, fileHelper(model, inWorkspace, [log]), ...memoryTools(memory, learned, text),
   ...(webSearchKey ? webTools(webSearchKey, text) : []),
+  ...(sandboxImage ? sandboxTools(workspace, sandboxImage, text) : []),
+  ...fromServers.tools,
 ];
-const log = jsonlSink(LOG_PATH);
 const learner = new Learner({
   chats: earlierChats, ask: (request) => model.askQuietly(request), memory, learned, progressPath: `${DATA_FOLDER}/learned.json`,
 });
@@ -218,6 +227,7 @@ function welcome(): void {
 
 let current: string | undefined;
 welcome();
+fromServers.problems.forEach((problem) => screen.line(paint.warning(`  ! ${problem}`)));
 learnAfter(0);
 for (;;) {
   screen.line();
