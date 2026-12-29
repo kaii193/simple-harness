@@ -19,7 +19,7 @@ import { orderTools } from "./tools/orders.ts";
 import { printableLine } from "./tools/printable.ts";
 import { webTools } from "./tools/web.ts";
 import { PlainInput } from "./ui/plain-input.ts";
-import { withResultNotes } from "./ui/result-notes.ts";
+import { resultNotes } from "./ui/result-notes.ts";
 import { RichInput } from "./ui/rich-input.ts";
 import { Screen } from "./ui/screen.ts";
 import { paint } from "./ui/theme.ts";
@@ -75,7 +75,8 @@ const lessons: string[] = [];
 let learnTimer: NodeJS.Timeout | undefined;
 const harness = new Harness({
   model,
-  tools: withResultNotes(tools, text.notes, (note) => screen.noteResult(note)),
+  tools,
+  hooks: resultNotes(text.notes, (note) => screen.noteResult(note)),
   store,
   context: notes.context,
   sinks: [log, (event) => screen.showEvent(event)],

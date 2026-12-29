@@ -122,7 +122,7 @@ App không tự trừ credit, chỉ đếm token. Lỗi mạng hoặc lỗi serv
 
 | Lõi `src/` | Việc |
 |---|---|
-| `harness.ts` | Vòng lặp: `run`, `resume`, `send`, `answer`; giữ khoá phiên |
+| `harness.ts` | Vòng lặp: `run`, `resume`, `send`, `answer`; giữ khoá phiên; `hooks` chạy trước và sau mỗi tool |
 | `model.ts` | Interface `Model`, bản chat completions (retry, stream), bản kịch bản để test |
 | `tools.ts`, `schema.ts` | Khai báo tool, kiểm tham số lúc chạy |
 | `policy.ts` | Cho chạy, hỏi người, hay từ chối |

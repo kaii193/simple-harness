@@ -59,6 +59,7 @@ export const en = {
       budget: "Stopped, this question used its whole budget",
       stuck: "Stopped, the same action kept failing",
       cancelled: "Interrupted",
+      cut_short: "This answer is not complete, ask to continue",
       unverified: "The result did not pass the check",
       error: "Could not reach the AI",
     },

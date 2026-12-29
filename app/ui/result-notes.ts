@@ -1,15 +1,12 @@
-import type { Tool } from "../../src/index.ts";
+import type { Hooks } from "../../src/index.ts";
 import type { Text } from "../text/en.ts";
 
-export function withResultNotes(tools: readonly Tool[], text: Text["notes"], show: (note: string | null) => void): Tool[] {
-  return tools.map((tool) => ({
-    ...tool,
-    async run(args, context) {
-      const result: unknown = await tool.run(args, context);
-      show(noteOf(tool.name, result, args, text));
-      return result;
+export function resultNotes(text: Text["notes"], show: (note: string | null) => void): Hooks {
+  return {
+    afterTool({ tool, args, outcome, result }) {
+      if (outcome === "done") show(noteOf(tool, result, args, text));
     },
-  }));
+  };
 }
 
 function noteOf(tool: string, result: unknown, args: { content?: unknown }, text: Text["notes"]): string | null {

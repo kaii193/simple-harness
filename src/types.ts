@@ -17,6 +17,7 @@ export type Status =
   | "unverified" // the final answer kept failing the verifier
   | "budget"
   | "stuck" // the same call kept failing
+  | "cut_short" // the model stopped before its answer was complete; can be resumed
   | "cancelled" // the caller aborted; can be resumed
   | "error"; // the model could not be reached; can be resumed
 
@@ -33,15 +34,24 @@ export interface ToolCall extends ModelCall {
   id: string;
 }
 
+export type CutReason = "length" | "filter";
+
 export type Message =
   | { role: "system" | "user"; content: string }
-  | { role: "assistant"; content: string; toolCalls: ToolCall[] }
+  | { role: "assistant"; content: string; toolCalls: ToolCall[]; cutShort?: CutReason }
   | { role: "tool"; toolCallId: string; name: string; content: string };
+
+export interface TokenSplit {
+  input: number;
+  output: number;
+  cached: number;
+}
 
 export interface Usage {
   steps: number;
   tokens: number;
   ms: number;
+  split?: TokenSplit;
 }
 
 /** "unknown": the action may or may not have happened. */

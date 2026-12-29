@@ -20,7 +20,7 @@ const DATA_FOLDER = "data";
 const LAST_RESULT = `${DATA_FOLDER}/eval.json`;
 const MAX_TOKENS_PER_TRY = 8_000;
 const MODEL_TIMEOUT_MS = 45_000;
-const ACTOR = { actor: "eval" };
+const ACTOR = { actor: "eval", onText: () => {} };
 
 type Saved = Record<string, { passed: number; trials: number; tokensPerTry: number }>;
 

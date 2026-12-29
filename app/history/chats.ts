@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import type { Message, SqliteStore, Status } from "../../src/index.ts";
 
 const MAX_LISTED_CHATS = 20;
-const STATUSES: Status[] = ["running", "waiting", "done", "unverified", "stuck", "budget", "cancelled", "error"];
+const STATUSES: Status[] = ["running", "waiting", "done", "unverified", "stuck", "budget", "cut_short", "cancelled", "error"];
 
 export interface PastChat {
   sessionId: string;

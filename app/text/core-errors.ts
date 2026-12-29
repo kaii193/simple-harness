@@ -13,6 +13,9 @@ const TRANSLATIONS: [pattern: RegExp, replacement: string | ((...parts: string[]
   [/the model stream was cut off/g, "câu trả lời bị đứt giữa chừng"],
   [/the model endpoint sent (?:a reply that could not be read|no stream)/g, "câu trả lời không đọc được"],
   [/no answer after (\d+) ms/g, (_all, ms = "0") => `không trả lời sau ${Math.round(Number(ms) / 1000)} giây`],
+  [/the model reached its length limit/, "AI đã viết tới giới hạn độ dài"],
+  [/the provider's content filter stopped the model/, "bộ lọc nội dung của nhà cung cấp đã chặn"],
+  [/the model stopped early: ([\w.-]+)/g, "AI dừng giữa chừng, mã $1"],
   [/, code ([\w.-]+)/g, ", mã $1"],
 ];
 

@@ -50,6 +50,7 @@ export const vi: Text = {
       budget: "Dừng vì đã dùng hết ngân sách của câu hỏi này",
       stuck: "Dừng vì một thao tác lỗi lặp lại nhiều lần",
       cancelled: "Đã ngắt",
+      cut_short: "Câu trả lời chưa trọn, hãy bảo AI viết tiếp",
       unverified: "Kết quả không qua được bước kiểm tra",
       error: "Không hỏi được AI",
     },

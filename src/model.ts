@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ToolSpec } from "./tools.ts";
-import type { Args, Message, ModelCall } from "./types.ts";
+import type { Args, CutReason, Message, ModelCall, TokenSplit } from "./types.ts";
 
 export class ModelError extends Error {
   readonly status: number | undefined;
@@ -25,6 +25,8 @@ export interface Reply {
   text: string;
   toolCalls: ModelCall[];
   tokens: number;
+  split?: TokenSplit;
+  cutShort?: CutReason;
 }
 
 export interface Model {
@@ -38,12 +40,17 @@ export interface ChatCompletionsOptions {
   retries?: number;
   backoffMs?: number;
   noRetryCodes?: ReadonlySet<string>;
+  silenceMs?: number;
   /** Extra body fields, such as temperature. */
   extra?: Record<string, unknown>;
 }
 
 const RETRY = new Set([408, 429, 500, 502, 503, 504]);
 const SAFE_CODE = /^[\w.-]{1,64}$/;
+const CUT_REASONS: ReadonlyMap<string, CutReason> = new Map([
+  ["length", "length"], ["model_context_window_exceeded", "length"], ["content_filter", "filter"], ["sensitive", "filter"],
+]);
+const BROKEN_OFF = new Set(["insufficient_system_resource", "network_error", "aborted"]);
 
 interface WireCall {
   index?: number;
@@ -66,16 +73,28 @@ export class ChatCompletionsModel implements Model {
   }
 
   async complete({ messages, tools, signal, onText }: ModelRequest): Promise<Reply> {
-    const { model, extra } = this.#options;
-    const response = await this.#post({
-      model,
-      messages: messages.map(toWire),
-      ...(tools.length && { tools: tools.map((tool) => ({ type: "function", function: tool })) }),
-      ...(onText && { stream: true, stream_options: { include_usage: true } }),
-      ...extra,
-    }, signal);
+    const { model, extra, silenceMs } = this.#options;
+    const silence = watchSilence(onText ? silenceMs : undefined, signal);
     try {
-      return onText ? await readStream(response, onText) : readWhole(await response.json());
+      return await this.#answer({
+        model,
+        messages: messages.map(toWire),
+        ...(tools.length && { tools: tools.map((tool) => ({ type: "function", function: tool })) }),
+        ...(onText && { stream: true, stream_options: { include_usage: true } }),
+        ...extra,
+      }, silence, onText);
+    } catch (error) {
+      if (silence.isOver() && !signal.aborted) throw new ModelError(`no answer after ${silenceMs} ms`, { cause: error });
+      throw error;
+    } finally {
+      silence.end();
+    }
+  }
+
+  async #answer(body: unknown, { signal, heard }: Silence, onText: ModelRequest["onText"]): Promise<Reply> {
+    const response = await this.#post(body, signal);
+    try {
+      return onText ? await readStream(response, onText, heard) : readWhole(await response.json());
     } catch (error) {
       if (error instanceof ModelError || signal.aborted) throw error;
       throw new ModelError("the model endpoint sent a reply that could not be read", { cause: error });
@@ -108,6 +127,38 @@ export class ChatCompletionsModel implements Model {
       await sleep(backoffMs * 2 ** attempt, undefined, { signal });
     }
   }
+}
+
+interface Silence {
+  signal: AbortSignal;
+  heard: () => void;
+  isOver: () => boolean;
+  end: () => void;
+}
+
+function watchSilence(ms: number | undefined, outer: AbortSignal): Silence {
+  if (ms === undefined) return { signal: outer, heard: () => {}, isOver: () => false, end: () => {} };
+  const silence = new AbortController();
+  const timer = setTimeout(() => silence.abort(), ms);
+  return {
+    signal: AbortSignal.any([outer, silence.signal]),
+    heard: () => void timer.refresh(),
+    isOver: () => silence.signal.aborted,
+    end: () => clearTimeout(timer),
+  };
+}
+
+function endingOf(finish: unknown): Pick<Reply, "cutShort"> {
+  if (typeof finish !== "string") return {};
+  if (BROKEN_OFF.has(finish)) throw new ModelError(`the model stopped early: ${finish}`);
+  const cutShort = CUT_REASONS.get(finish);
+  return cutShort ? { cutShort } : {};
+}
+
+function splitOf(usage: any): Pick<Reply, "split"> {
+  if (typeof usage?.prompt_tokens !== "number" || typeof usage.completion_tokens !== "number") return {};
+  const cached = usage.prompt_cache_hit_tokens ?? usage.prompt_tokens_details?.cached_tokens ?? 0;
+  return { split: { input: usage.prompt_tokens, output: usage.completion_tokens, cached } };
 }
 
 async function errorCode(response: Response): Promise<string | undefined> {
@@ -156,16 +207,20 @@ function readWhole(body: any): Reply {
     text: message.content ?? "",
     toolCalls: (message.tool_calls ?? []).map(fromWire),
     tokens: body.usage?.total_tokens ?? 0,
+    ...splitOf(body.usage),
+    ...endingOf(body.choices[0].finish_reason),
   };
 }
 
-async function readStream(response: Response, onText: (text: string) => void): Promise<Reply> {
+async function readStream(response: Response, onText: (text: string) => void, heard: () => void): Promise<Reply> {
   if (!response.body) throw new ModelError("the model endpoint sent no stream");
   const calls: WireCall[] = [];
   let text = "", tokens = 0, finished = false, rest = "";
+  let usage: unknown, finish: unknown;
 
   const take = (line: string) => {
     if (!line.startsWith("data:")) return;
+    heard();
     const data = line.slice(5).trim();
     if (data === "[DONE]") {
       finished = true;
@@ -173,8 +228,12 @@ async function readStream(response: Response, onText: (text: string) => void): P
     }
     const chunk = JSON.parse(data);
     tokens = chunk.usage?.total_tokens ?? tokens;
+    usage = chunk.usage ?? usage;
     const choice = chunk.choices?.[0];
-    if (choice?.finish_reason) finished = true;
+    if (choice?.finish_reason) {
+      finished = true;
+      finish = choice.finish_reason;
+    }
     if (choice?.delta?.content) {
       text += choice.delta.content;
       onText(choice.delta.content);
@@ -194,7 +253,7 @@ async function readStream(response: Response, onText: (text: string) => void): P
   }
   take(rest);
   if (!finished) throw new ModelError("the model stream was cut off");
-  return { text, toolCalls: calls.filter(Boolean).map(fromWire), tokens };
+  return { text, toolCalls: calls.filter(Boolean).map(fromWire), tokens, ...splitOf(usage), ...endingOf(finish) };
 }
 
 type Step = string | [name: string, args: Args][] | ((request: ModelRequest) => Reply | Promise<Reply>);

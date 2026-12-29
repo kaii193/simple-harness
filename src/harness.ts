@@ -5,7 +5,7 @@ import type { Model } from "./model.ts";
 import { type Decision, type Policy, riskPolicy } from "./policy.ts";
 import { canonical, Conflict, SqliteStore, type Store } from "./store.ts";
 import { OutcomeUnknown, riskOf, type Tool, ToolError, ToolRegistry } from "./tools.ts";
-import { type Outcome, Risk, type RunResult, type Session, type ToolCall } from "./types.ts";
+import { type Args, type Outcome, Risk, type RunResult, type Session, type ToolCall, type TokenSplit } from "./types.ts";
 
 export interface Limits {
   maxSteps: number;
@@ -38,6 +38,19 @@ export type Verdict = { ok: true } | { ok: false; feedback: string };
 /** Looks for evidence that the work is done. It should check the world, not the model's wording. */
 export type Verifier = (session: Readonly<Session>) => Verdict | Promise<Verdict>;
 
+export interface ToolCallInfo {
+  tool: string;
+  args: Args;
+  callId: string;
+  sessionId: string;
+  actor: string;
+}
+
+export interface Hooks {
+  beforeTool?: (call: ToolCallInfo) => void | Promise<void>;
+  afterTool?: (call: ToolCallInfo & { outcome: Outcome; result: unknown }) => void | Promise<void>;
+}
+
 export interface HarnessOptions {
   model: Model;
   tools?: Iterable<Tool>;
@@ -48,6 +61,7 @@ export interface HarnessOptions {
   sinks?: Sink[];
   limits?: Partial<Limits>;
   context?: ContextBuilder;
+  hooks?: Hooks;
 }
 
 export interface RunOptions {
@@ -63,6 +77,9 @@ type LeasedOptions = RunOptions & { owner: string };
 
 const LEASE_RENEWALS_PER_TERM = 3;
 const INTERRUPTED = "interrupted before the result was saved";
+const CUT_CALL = "not run: your reply was cut off before this call was complete; make it shorter or split it";
+const CUT_ERRORS = { length: "the model reached its length limit", filter: "the provider's content filter stopped the model" };
+const ASK_FOR_REST = "Your last reply was cut off. Continue exactly where it stopped.";
 
 class DeadlineExceeded extends OutcomeUnknown {}
 
@@ -81,6 +98,7 @@ export class Harness {
   readonly #verifier: Verifier | undefined;
   readonly #sinks: Sink[];
   readonly #context: ContextBuilder;
+  readonly #hooks: Hooks;
 
   constructor(options: HarnessOptions) {
     this.#model = options.model;
@@ -90,6 +108,7 @@ export class Harness {
     this.#verifier = options.verifier;
     this.#sinks = options.sinks ?? [];
     this.#context = options.context ?? recentWindow();
+    this.#hooks = options.hooks ?? {};
     this.store = options.store ?? new SqliteStore();
     this.limits = { ...DEFAULT_LIMITS, ...options.limits };
   }
@@ -161,9 +180,11 @@ export class Harness {
     while (session.status === "running") {
       const began = performance.now();
       const [call] = session.pending;
+      const last = session.messages.at(-1);
       if (options.signal?.aborted) session.status = "cancelled";
       else if (call) await this.#settle(session, call, options);
-      else if (session.messages.at(-1)?.role === "assistant") await this.#verify(session);
+      else if (last?.role === "assistant" && last.cutShort) session.messages.push({ role: "user", content: ASK_FOR_REST });
+      else if (last?.role === "assistant") await this.#verify(session);
       else if (this.#withinBudget(session)) await this.#think(session, options);
       session.usage.ms += performance.now() - began;
       await this.#save(session, options);
@@ -202,11 +223,19 @@ export class Harness {
     session.usage.steps += 1;
     session.usage.tokens += reply.tokens;
     session.totalTokens += reply.tokens;
+    if (reply.split) session.usage.split = sumOf(session.usage.split, reply.split);
+    const { cutShort } = reply;
     // Our own ids: unique for the whole session, so approvals and idempotency keys never collide.
-    const toolCalls = reply.toolCalls.map((call): ToolCall => ({ ...call, id: `call_${++session.callCount}` }));
-    session.messages.push({ role: "assistant", content: reply.text, toolCalls });
+    const toolCalls = reply.toolCalls.map((call): ToolCall => ({
+      ...call, id: `call_${++session.callCount}`, ...(cutShort && { parseError: CUT_CALL }) }));
+    session.messages.push({ role: "assistant", content: reply.text, toolCalls, ...(cutShort && { cutShort }) });
     session.pending = [...toolCalls];
-    await this.#emit(session, "model_replied", { tokens: reply.tokens, tools: toolCalls.map((call) => call.name) });
+    await this.#emit(session, "model_replied", {
+      tokens: reply.tokens, tools: toolCalls.map((call) => call.name), ...(reply.split && { split: reply.split }), ...(cutShort && { cutShort }) });
+    if (cutShort && !toolCalls.length) {
+      session.status = "cut_short";
+      session.error = CUT_ERRORS[cutShort];
+    }
   }
 
   async #verify(session: Session): Promise<void> {
@@ -238,6 +267,8 @@ export class Harness {
     }
     const writes = riskOf(tool, call.arguments) > Risk.Read;
 
+    const info: ToolCallInfo = {
+      tool: tool.name, args: call.arguments, callId: call.id, sessionId: session.id, actor: session.actor };
     if (wasStarted) {
       // An earlier process stopped between starting this call and saving its result.
       if (writes && !tool.idempotent) {
@@ -247,6 +278,8 @@ export class Harness {
       const decision = await this.#decide(tool, call, session);
       if (decision.action === "deny") return this.#finish(session, call, "failed", `not allowed: ${decision.reason}`);
       if (decision.action === "ask" && !(await this.#approved(session, call, tool))) return;
+      const problem = await this.#prepare(info, options);
+      if (problem) return this.#finish(session, call, "failed", `not run: ${problem}`);
       await this.#emit(session, "tool_started", { callId: call.id, tool: tool.name, arguments: call.arguments });
       // Saved before acting: if another process already took this session, save() throws here
       // and the action is not run twice.
@@ -268,7 +301,25 @@ export class Harness {
       output = error instanceof ToolError || error instanceof OutcomeUnknown ? error.message
         : error instanceof Error ? error.name : "error";
     }
+    await this.#report(session, { ...info, outcome, result: output }, options);
     await this.#finish(session, call, outcome, output);
+  }
+
+  async #prepare(info: ToolCallInfo, options: RunOptions): Promise<string | null> {
+    try {
+      await withDeadline(this.limits.toolTimeoutMs, options.signal, () => this.#hooks.beforeTool?.(info));
+      return null;
+    } catch (error) {
+      return error instanceof ToolError ? error.message : "the check before this tool failed";
+    }
+  }
+
+  async #report(session: Session, info: ToolCallInfo & { outcome: Outcome; result: unknown }, options: RunOptions): Promise<void> {
+    try {
+      await withDeadline(this.limits.toolTimeoutMs, options.signal, () => this.#hooks.afterTool?.(info));
+    } catch (error) {
+      await this.#emit(session, "hook_failed", { callId: info.callId, tool: info.tool, error: error instanceof Error ? error.name : "error" });
+    }
   }
 
   async #decide(tool: Tool, call: ToolCall, session: Session): Promise<Decision> {
@@ -394,6 +445,10 @@ export class Harness {
     };
     for (const sink of this.#sinks) await sink(event);
   }
+}
+
+function sumOf(total: TokenSplit = { input: 0, output: 0, cached: 0 }, { input, output, cached }: TokenSplit): TokenSplit {
+  return { input: total.input + input, output: total.output + output, cached: total.cached + cached };
 }
 
 function approvalId(session: Session, call: ToolCall): string {
