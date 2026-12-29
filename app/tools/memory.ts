@@ -8,7 +8,7 @@ const note = { type: "string", minLength: 1, maxLength: MAX_NOTE_CHARS } as cons
 
 export const ALWAYS_ASK: ReadonlySet<string> = new Set(["remember", "forget"]);
 
-export function memoryTools(memory: MemoryFile, { approvals: text }: Text): Tool[] {
+export function memoryTools(memory: MemoryFile, learned: MemoryFile, { approvals: text }: Text): Tool[] {
   return [
     defineTool({
       name: "remember",
@@ -31,7 +31,8 @@ export function memoryTools(memory: MemoryFile, { approvals: text }: Text): Tool
       summary: (args) => text.forget(oneLine(args.note)),
       run(args) {
         const deleted = oneLine(args.note);
-        memory.remove(deleted);
+        const holder = learned.notes().includes(deleted) ? learned : memory;
+        holder.remove(deleted);
         return { deleted };
       },
     }),

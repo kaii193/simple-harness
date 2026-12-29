@@ -13,7 +13,7 @@ const BAR_WIDTH = 20;
 export interface CommandContext {
   model: SwitchModel;
   credentials: readonly Credential[];
-  memory: MemoryFile;
+  memories: readonly MemoryFile[];
   hasWebSearch: boolean;
   text: Text;
   confirmation: { isAuto: boolean };
@@ -40,11 +40,14 @@ export async function runCommand(command: string, context: CommandContext): Prom
   return `${paint.bad(`  × ${text.commands.unknown(command)}`)}\n${helpText(text)}`;
 }
 
-function memoryText({ memory, text: { commands } }: CommandContext): string {
-  const saved = memory.text().trim();
-  if (!saved) return `  ${commands.memoryEmpty}`;
-  const rows = printable(saved).split("\n").map((row) => `  ${row}`);
-  return [...rows, "", paint.quiet(`  ${commands.memoryPlace(memory.path)}`)].join("\n");
+function memoryText({ memories, text: { commands } }: CommandContext): string {
+  const sections = memories.filter((memory) => memory.text().trim()).map((memory) => memorySection(memory, commands));
+  return sections.join("\n\n") || `  ${commands.memoryEmpty}`;
+}
+
+function memorySection(memory: MemoryFile, commands: Text["commands"]): string {
+  const rows = printable(memory.text().trim()).split("\n").map((row) => `  ${row}`);
+  return [...rows, paint.quiet(`  ${commands.memoryPlace(memory.path)}`)].join("\n");
 }
 
 function helpText(text: Text): string {

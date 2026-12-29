@@ -6,3 +6,5 @@ dist/
 *.jsonl
 .env
 MEMORY.md
+LEARNED.md
+data/

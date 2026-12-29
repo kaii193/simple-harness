@@ -1,16 +1,18 @@
 import { mkdirSync } from "node:fs";
-import { ChatCompletionsModel, Conflict, Harness, jsonlSink, type Model, type PendingApproval, SqliteStore } from "../src/index.ts";
+import { ChatCompletionsModel, Conflict, Harness, jsonlSink, recentWindow, type Model, type PendingApproval, SqliteStore } from "../src/index.ts";
 import { type Credential, credentialsFrom, webSearchKeyFrom } from "./auth/credentials.ts";
 import { type CommandContext, commandRows, runCommand } from "./commands.ts";
 import { OUT_OF_CREDIT_CODES } from "./credit/trouble.ts";
 import { pastChats } from "./history/chats.ts";
-import { MemoryFile, withMemory } from "./memory/memory-file.ts";
+import { Learner } from "./memory/learner.ts";
+import { LEARNED_BY_APP, MemoryFile, withMemory } from "./memory/memory-file.ts";
 import { displayName } from "./models/display-name.ts";
 import { SwitchModel } from "./models/switch-model.ts";
 import { UsageMeter } from "./quota/usage-meter.ts";
 import { en } from "./text/en.ts";
 import { textFrom } from "./text/language.ts";
 import { fileTools } from "./tools/files.ts";
+import { historyTools } from "./tools/history.ts";
 import { ALWAYS_ASK, memoryTools } from "./tools/memory.ts";
 import { orderTools } from "./tools/orders.ts";
 import { printableLine } from "./tools/printable.ts";
@@ -26,6 +28,8 @@ import { Workspace } from "./workspace/workspace.ts";
 const DATA_FOLDER = "data";
 const WORKSPACE_FOLDER = "workspace";
 const MEMORY_PATH = "MEMORY.md";
+const LEARNED_PATH = "LEARNED.md";
+const LEARN_AFTER_IDLE_MS = 30_000;
 const LOG_PATH = `${DATA_FOLDER}/live.jsonl`;
 const ACTOR = "me";
 const MAX_TITLE_WIDTH = 50;
@@ -55,21 +59,31 @@ const model: SwitchModel = new SwitchModel(new Map(credentials.map((credential) 
   (from, to, reason) => screen.showSwitch(displayName(from, model.names), displayName(to, model.names), reason));
 const workspace = new Workspace(WORKSPACE_FOLDER, ".");
 const memory = new MemoryFile(MEMORY_PATH);
+const learned = new MemoryFile(LEARNED_PATH);
 const store = new SqliteStore(`${DATA_FOLDER}/live.db`);
+const earlierChats = () => pastChats(store, LOG_PATH, ACTOR);
 const tools = [
-  ...orderTools(text), ...fileTools(workspace, text), ...memoryTools(memory, text),
+  ...historyTools(earlierChats, text),
+  ...orderTools(text), ...fileTools(workspace, text), ...memoryTools(memory, learned, text),
   ...(webSearchKey ? webTools(webSearchKey, text) : []),
 ];
+const log = jsonlSink(LOG_PATH);
+const learner = new Learner({
+  chats: earlierChats, ask: (request) => model.askQuietly(request), memory, learned, progressPath: `${DATA_FOLDER}/learned.json`,
+});
+const isLearningOn = process.env.AUTO_MEMORY?.trim().toLowerCase() !== "off";
+const lessons: string[] = [];
+let learnTimer: NodeJS.Timeout | undefined;
 const harness = new Harness({
   model,
   tools: withResultNotes(tools, text.notes, (note) => screen.noteResult(note)),
   store,
-  context: withMemory(memory),
-  sinks: [jsonlSink(LOG_PATH), (event) => screen.showEvent(event)],
+  context: withMemory(memory, withMemory(learned, recentWindow(), LEARNED_BY_APP)),
+  sinks: [log, (event) => screen.showEvent(event)],
   limits: { maxToolChars: 60_000 },
   system: text.systemPrompt(new Date()),
 });
-const context: CommandContext = { model, credentials, memory, hasWebSearch: webSearchKey !== null, text, confirmation: { isAuto: false } };
+const context: CommandContext = { model, credentials, memories: [memory, learned], hasWebSearch: webSearchKey !== null, text, confirmation: { isAuto: false } };
 const { confirmation } = context;
 const isInteractive = process.stdin.isTTY && process.stdout.isTTY;
 const input = isInteractive ? new RichInput(process.stdin, process.stdout, text, quit) : new PlainInput(process.stdin, process.stdout, text);
@@ -118,7 +132,7 @@ async function answerQuestion(question: string, previous: string | undefined): P
 }
 
 async function chosenChat(): Promise<string | undefined> {
-  const chats = (await pastChats(store, LOG_PATH, ACTOR)).filter(({ sessionId }) => sessionId !== current);
+  const chats = (await earlierChats()).filter(({ sessionId }) => sessionId !== current);
   if (!chats.length) {
     screen.line(`  ${text.commands.noChats}`);
     return undefined;
@@ -126,16 +140,31 @@ async function chosenChat(): Promise<string | undefined> {
   screen.line(`  ${paint.strong(text.commands.pickChat)}`);
   const chosen = await input.pick(chats.map(({ title, questions, lastUsed }) => {
     const time = lastUsed?.toLocaleString(text.locale, { dateStyle: "short", timeStyle: "short" }) ?? "";
-    return text.commands.chat(fit(printableLine(title), MAX_TITLE_WIDTH), questions, time);
+    return text.commands.chat(fit(printableLine(title), MAX_TITLE_WIDTH), questions.length, time);
   }));
   const chat = chosen === null ? undefined : chats[chosen];
   if (!chat) return undefined;
   screen.clear();
   welcome();
   screen.line();
-  screen.showQuestion(chat.lastQuestion);
+  screen.showQuestion(chat.questions.at(-1) ?? "");
   screen.showAnswer(chat.lastAnswer);
   return chat.sessionId;
+}
+
+async function learnQuietly(): Promise<void> {
+  try {
+    const { added, removed } = await learner.learn();
+    lessons.push(...removed.map(text.commands.unlearned), ...added.map(text.commands.learned));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    await log({ at: new Date().toISOString(), kind: "learning_failed", sessionId: "", actor: ACTOR, data: { reason } });
+  }
+}
+
+function learnAfter(delayMs: number): void {
+  clearTimeout(learnTimer);
+  if (isLearningOn) learnTimer = setTimeout(() => void learnQuietly(), delayMs);
 }
 
 async function chooseModel(): Promise<void> {
@@ -179,8 +208,13 @@ function welcome(): void {
 
 let current: string | undefined;
 welcome();
+learnAfter(0);
 for (;;) {
   screen.line();
+  if (lessons.length) {
+    lessons.splice(0).forEach((lesson) => screen.line(paint.quiet(`  · ${printableLine(lesson)}`)));
+    screen.line();
+  }
   const asked = await input.ask({
     footer: () => text.input.footer(confirmation.isAuto),
     commands: commandRows(text),
@@ -218,4 +252,5 @@ for (;;) {
     if (!(error instanceof Conflict)) throw error;
     screen.line(paint.warning(`  ! ${text.commands.busyChat}`));
   }
+  learnAfter(LEARN_AFTER_IDLE_MS);
 }

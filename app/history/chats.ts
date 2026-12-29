@@ -7,9 +7,8 @@ const STATUSES: Status[] = ["running", "waiting", "done", "unverified", "stuck",
 export interface PastChat {
   sessionId: string;
   title: string;
-  questions: number;
+  questions: string[];
   lastUsed: Date | null;
-  lastQuestion: string;
   lastAnswer: string;
 }
 
@@ -25,9 +24,8 @@ export async function pastChats(store: SqliteStore, logPath: string, actor: stri
     return [{
       sessionId: session.id,
       title: questions[0]?.trim().split("\n")[0] ?? "",
-      questions: questions.length,
+      questions,
       lastUsed: time ? new Date(time) : null,
-      lastQuestion: questions.at(-1) ?? "",
       lastAnswer: lastAnswerIn(session.messages),
     }];
   });

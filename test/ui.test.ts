@@ -14,7 +14,7 @@ import { Screen } from "../app/ui/screen.ts";
 
 const tag = (name: string) => (text: string) => `<${name}>${text}</${name}>`;
 const tags = {
-  strong: tag("b"), quiet: tag("q"), accent: tag("a"), title: tag("h"), good: tag("g"), warning: tag("w"), bad: tag("x"),
+  strong: tag("b"), slanted: tag("i"), quiet: tag("q"), accent: tag("a"), title: tag("h"), good: tag("g"), warning: tag("w"), bad: tag("x"),
 };
 const SAMPLE = "# Tiêu đề\n- **Một** và `mã`\n  - hai\n2 * 3 = 6\n```ts\nconst a = **b**;\n```\n#không phải tiêu đề\nhết";
 
@@ -35,6 +35,44 @@ test("shows the same words however the answer is split", () => {
   for (const size of [1, 2, 3, 5]) {
     const pieces = SAMPLE.match(new RegExp(`[^]{1,${size}}`, "g"))!;
     assert.equal(words(render(pieces)), words(render([SAMPLE])));
+  }
+});
+
+const TABLE = "| Giải | TP.HCM | Cà Mau |\n|---|:---:|--:|\n| Tám | 59 | *16* |\n| Đặc biệt | **264383** | [x](http://a.b) |\n";
+
+test("lines up tables however they arrive", () => {
+  const expected = [
+    "<b>Giải</b>    <q> │ </q><b>TP.HCM</b><q> │ </q><b>Cà Mau</b>",
+    "<q>─────────┼────────┼───────────────</q>",
+    "Tám     <q> │ </q>59    <q> │ </q><i>16</i>",
+    "Đặc biệt<q> │ </q><b>264383</b><q> │ </q>x <q>(http://a.b)</q>",
+    "sau",
+  ].join("\n");
+  const plain = (text: string) => text.replaceAll(/<\/?[a-z]>/g, "").replaceAll(/ +/g, " ").replaceAll(/─+/g, "─");
+  for (const size of [1, 3, 500]) assert.equal(plain(render((TABLE + "sau").match(new RegExp(`[^]{1,${size}}`, "g"))!)), plain(expected));
+});
+
+test("table columns start at the same place", () => {
+  const rows = stripVTControlCharacters(new MarkdownStream().push(`${TABLE}\n`)).trimEnd().split("\n");
+  const borders = rows.map((row) => [...row.matchAll(/[│┼]/g)].map(({ index }) => index).join());
+  assert.deepEqual([...new Set(borders)], ["9,18"]);
+});
+
+test("a table wider than the window becomes a list", () => {
+  const stream = new MarkdownStream(tags, () => 20);
+  assert.equal(stream.push("| A | B |\n|---|---|\n| a long first cell | second |\n\n"), "<b>A:</b> a long first cell\n<b>B:</b> second\n\n");
+});
+
+test("shows links with their address and slanted words, and leaves other marks alone", () => {
+  for (const [source, expected] of [
+    ["see [VOH](https://voh.vn), ok", "see VOH <q>(https://voh.vn)</q>, ok"],
+    ["có *lô* 59", "có <i>lô</i> 59"],
+    ["2*3*4 [1] a [b", "2*3*4 [1] a [b"],
+    ["`a*b*[c](d)`", "<a>a</a><a>*</a><a>b</a><a>*</a><a>[</a><a>c](d)</a>"],
+    ["| only one line", "| only one line"],
+  ] as const) {
+    const plain = (text: string) => text.replaceAll(/<\/?a>/g, "");
+    assert.equal(plain(render([...source])), plain(expected));
   }
 });
 
@@ -112,7 +150,7 @@ test("shows errors from the core in Vietnamese", () => {
 test("the English version shows no Vietnamese", async () => {
   const { screen, plain, event } = screenOn(false, en);
   const model = new SwitchModel(new Map([["glm#1", new ScriptedModel([])]]), new UsageMeter(":memory:", new Map([["glm#1", 1000]])), en.keys, () => {});
-  const context: CommandContext = { model, credentials: [], memory: new MemoryFile("no-such-memory.md"), hasWebSearch: true, text: en, confirmation: { isAuto: false } };
+  const context: CommandContext = { model, credentials: [], memories: [new MemoryFile("no-such-memory.md")], hasWebSearch: true, text: en, confirmation: { isAuto: false } };
   await screen.showEvent(event("tool_finished", { callId: "1", tool: "write_file", outcome: "failed" }));
   screen.showSwitch("glm#1", "deepseek#1", en.keys.troubles["out-of-credit"]);
   await screen.showEnd({ ...DONE, status: "stuck", error: "read_file failed 3 times in a row: no such file" });
@@ -124,7 +162,7 @@ test("the English version shows no Vietnamese", async () => {
 
 test("auto-confirm is switched by its command and automatic approvals still show the whole request", async () => {
   const model = new SwitchModel(new Map([["glm#1", new ScriptedModel([])]]), new UsageMeter(":memory:", new Map()), en.keys, () => {});
-  const context: CommandContext = { model, credentials: [], memory: new MemoryFile("no-such-memory.md"), hasWebSearch: true, text: en, confirmation: { isAuto: false } };
+  const context: CommandContext = { model, credentials: [], memories: [new MemoryFile("no-such-memory.md")], hasWebSearch: true, text: en, confirmation: { isAuto: false } };
   assert.match(await runCommand("/auto", context), /ON/);
   assert.equal(context.confirmation.isAuto, true);
   assert.match(await runCommand("/auto", context), /OFF/);
@@ -177,4 +215,10 @@ test("stopping drops the waiting words and says the answer was cut", async (t) =
   await screen.showEnd(DONE);
   assert.doesNotMatch(plain(), /three|late/);
   assert.match(plain(), /× Interrupted/);
+});
+
+test("greets by the time of day in both languages", () => {
+  assert.deepEqual([8, 14, 21].map((hour) => en.start.welcome(hour).split("!")[0]), ["Good morning", "Good afternoon", "Good evening"]);
+  assert.deepEqual([8, 12, 14, 21].map((hour) => vi.start.welcome(hour).split("!")[0]),
+    ["Chào buổi sáng", "Chào buổi trưa", "Chào buổi chiều", "Chào buổi tối"]);
 });

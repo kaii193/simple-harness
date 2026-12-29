@@ -1,5 +1,6 @@
 import type { HarnessEvent, RunResult } from "../../src/index.ts";
 import type { Text } from "../text/en.ts";
+import { APP_NAME } from "../text/name.ts";
 import { printable, printableLine } from "../tools/printable.ts";
 import { MarkdownStream } from "./markdown.ts";
 import { TextFlow } from "./text-flow.ts";
@@ -16,6 +17,7 @@ const SHOW_CURSOR = "\u001b[?25h";
 const CLEAR_SCREEN = "\u001b[2J\u001b[3J\u001b[H";
 const MAX_SUBJECT_CHARS = 60;
 const DEFAULT_COLUMNS = 80;
+const ANSWER_MARGIN = 3;
 const DIFF_ROW = /^ *\d+ ([+-]) /;
 
 export interface Output {
@@ -30,7 +32,7 @@ export interface Output {
 export class Screen {
   readonly #output: Output;
   readonly #text: Text;
-  readonly #markdown = new MarkdownStream();
+  readonly #markdown: MarkdownStream;
   readonly #flow: TextFlow;
   readonly #pacer = new TextPacer((piece) => this.#showPiece(piece));
   readonly #startedTools = new Map<string, string>();
@@ -46,12 +48,13 @@ export class Screen {
   constructor(output: Output, text: Text) {
     this.#output = output;
     this.#text = text;
+    this.#markdown = new MarkdownStream(paint, () => output.isTTY ? this.#columns() - ANSWER_MARGIN : Infinity);
     this.#flow = new TextFlow("  ", () => output.isTTY ? this.#columns() - 1 : Infinity);
   }
 
   welcome(): void {
-    this.line(paint.title("  AGENT HARNESS"));
-    this.line(paint.quiet(`  ${this.#text.start.hint}`));
+    this.line(paint.title(`  ${APP_NAME.toUpperCase()}`));
+    this.line(`  ${this.#text.start.welcome(new Date().getHours())}`);
   }
 
   clear(): void {

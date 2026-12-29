@@ -94,6 +94,14 @@ export class SwitchModel implements Model {
     throw new ModelError(this.#text.noneLeft([...failures].map(([name, reason]) => `${displayName(name, this.names)}: ${reason}`).join("; ")));
   }
 
+  async askQuietly(request: ModelRequest): Promise<Reply | null> {
+    const name = this.#current;
+    if (!this.#isReady(name)) return null;
+    const reply = await this.#slot(name).model.complete(request);
+    this.#meter.add(name, reply.tokens);
+    return reply;
+  }
+
   #block(slot: Slot, error: ModelError): string {
     const trouble = diagnose(error);
     if (trouble === "failed") return `${this.#text.troubles.failed} (${error.message})`;

@@ -7,6 +7,7 @@ import { Harness, jsonlSink, ScriptedModel, SqliteStore } from "../src/index.ts"
 import { pastChats } from "../app/history/chats.ts";
 import { MAX_MEMORY_CHARS, MemoryFile, withMemory } from "../app/memory/memory-file.ts";
 import { en } from "../app/text/en.ts";
+import { historyTools } from "../app/tools/history.ts";
 import { memoryTools } from "../app/tools/memory.ts";
 
 const me = { actor: "me" };
@@ -20,7 +21,7 @@ function folder(t: TestContext): string {
 test("a note is saved only after a yes and reaches the next chat", async (t) => {
   const memory = new MemoryFile(join(folder(t), "MEMORY.md"));
   const harness = (model: ScriptedModel) => new Harness({
-    model, tools: memoryTools(memory, en), context: withMemory(memory), system: "S",
+    model, tools: memoryTools(memory, new MemoryFile(`${memory.path}.learned`), en), context: withMemory(memory), system: "S",
   });
   const askThenAnswer = () => new ScriptedModel([[["remember", { note: " likes\n short   answers " }]], "ok"]);
 
@@ -81,4 +82,18 @@ test("lists earlier chats of this person, newest use first, and continues one wi
   assert.deepEqual(sent.slice(-3), ["question A\nmore", "answer A", "again"]);
   const [again] = await pastChats(store, join(root, "missing"), "me");
   assert.equal(again!.lastUsed, null);
+});
+
+test("the AI can look up earlier chats of this person but not the current one", async (t) => {
+  const log = join(folder(t), "log.jsonl");
+  const store = new SqliteStore();
+  t.after(() => store.close());
+  const model = new ScriptedModel(["Bong is fine", "hidden", [["recent_chats", {}]], "done"]);
+  const harness = new Harness({ model, store, sinks: [jsonlSink(log)], tools: historyTools(() => pastChats(store, log, "me"), en) });
+  await harness.run("how is my dog", me);
+  await harness.run("secret", { actor: "someone else" });
+  await harness.run("what did I ask last time", me);
+  const found = JSON.parse(model.requests.at(-1)!.messages.at(-1)!.content);
+  assert.deepEqual(found.result.chats.map(({ questions, lastAnswer }: { questions: string[]; lastAnswer: string }) => [questions, lastAnswer]),
+    [[["how is my dog"], "Bong is fine"]]);
 });

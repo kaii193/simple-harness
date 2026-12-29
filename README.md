@@ -136,14 +136,17 @@ App không tự trừ credit, chỉ đếm token. Lỗi mạng hoặc lỗi serv
 | `main.ts` | Cửa sổ chat, nối các phần lại |
 | `commands.ts` | `/model` (chọn AI), `/workspace` (đổi thư mục AI được dùng), `/status`, `/credit`, `/auto` (tự động đồng ý, tắt sẵn mỗi lần mở app), `/clear`, `/resume`, `/memory`, `/help` |
 | `ui/` | Ô nhập, menu, phím tắt, màu và dòng đang nghĩ trong terminal |
+| `text/name.ts` | Tên của app, đổi ở đây là đổi mọi nơi |
 | `text/` | Chữ hiển thị tiếng Anh (mặc định) và tiếng Việt, chọn bằng `APP_LANGUAGE` |
 | `auth/credentials.ts` | Đọc API key và hạn mức từ `.env` |
 | `credit/` | Xem số dư, phân loại lỗi hết tiền / sai key / quá nhanh |
 | `quota/usage-meter.ts` | Đếm token mỗi ngày của từng key |
 | `models/switch-model.ts` | Chuyển sang key khác |
 | `history/` | Danh sách cuộc trò chuyện cũ cho `/resume` |
+| `tools/history.ts` | Cho AI xem tóm lược các cuộc trò chuyện gần đây khi bạn hỏi về lần trước |
 | `memory/`, `tools/memory.ts` | Trí nhớ lâu dài trong `MEMORY.md`; ghi hoặc xoá luôn phải hỏi, kể cả khi bật tự đồng ý |
 | `workspace/` | Thư mục AI được dùng và cách đổi; mỗi lần mở app quay về `workspace/` |
+| `memory/learner.ts` | Tự rút ghi chú từ câu người dùng gõ, sau 30 giây không hỏi hoặc khi mở app; tắt bằng `AUTO_MEMORY=off` |
 | `tools/files.ts` | Liệt kê, đọc, ghi file trong thư mục đó |
 | `tools/web.ts` | Tìm web và đọc trang qua Tavily; chỉ bật khi có `TAVILY_API_KEY`, luôn hỏi trước |
 
@@ -153,6 +156,7 @@ App không tự trừ credit, chỉ đếm token. Lỗi mạng hoặc lỗi serv
 | `test/` | Test của cả lõi và app |
 | `workspace/` | File agent được phép đọc, ghi |
 | `MEMORY.md` | Ghi chú AI đọc ở mọi cuộc trò chuyện; tự tạo khi có ghi chú đầu tiên, sửa tay được |
+| `LEARNED.md` | Ghi chú app tự học, tách khỏi `MEMORY.md`; sửa hoặc xoá tay được |
 | `data/` | Phiên, log và số token đã dùng; tự tạo khi chạy |
 
 ## Những điều được bảo đảm
