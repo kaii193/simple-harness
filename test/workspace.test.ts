@@ -7,6 +7,7 @@ import { Harness, ScriptedModel } from "../src/index.ts";
 import { displayName } from "../app/models/display-name.ts";
 import { en } from "../app/text/en.ts";
 import { fileTools } from "../app/tools/files.ts";
+import { UndoLog } from "../app/workspace/undo-log.ts";
 import { Workspace } from "../app/workspace/workspace.ts";
 
 test("changing the folder moves the file tools, but never onto the app itself", async (t) => {
@@ -28,7 +29,7 @@ test("changing the folder moves the file tools, but never onto the app itself", 
   const model = new ScriptedModel([
     [["read_file", { path: "new.txt" }]], [["read_file", { path: "../app/workspace/old.txt" }]], "done",
   ]);
-  const harness = new Harness({ model, tools: fileTools(workspace, en) });
+  const harness = new Harness({ model, tools: fileTools(workspace, new UndoLog(join(base, "undo")), en) });
   assert.equal(workspace.use(`"${notes}"`), null);
   await harness.run("read", { actor: "me" });
   const [inside, outside] = model.requests.at(-1)!.messages.filter(({ role }) => role === "tool");

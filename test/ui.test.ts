@@ -9,6 +9,7 @@ import { UsageMeter } from "../app/quota/usage-meter.ts";
 import { en } from "../app/text/en.ts";
 import { textFrom } from "../app/text/language.ts";
 import { vi } from "../app/text/vi.ts";
+import { UndoLog } from "../app/workspace/undo-log.ts";
 import { MarkdownStream } from "../app/ui/markdown.ts";
 import { Screen } from "../app/ui/screen.ts";
 
@@ -150,11 +151,11 @@ test("shows errors from the core in Vietnamese", () => {
 test("the English version shows no Vietnamese", async () => {
   const { screen, plain, event } = screenOn(false, en);
   const model = new SwitchModel(new Map([["glm#1", new ScriptedModel([])]]), new UsageMeter(":memory:", new Map([["glm#1", 1000]])), en.keys, () => {});
-  const context: CommandContext = { model, credentials: [], memories: [new MemoryFile("no-such-memory.md")], hasWebSearch: true, text: en, confirmation: { isAuto: false } };
+  const context: CommandContext = { model, credentials: [], memories: [new MemoryFile("no-such-memory.md")], undo: new UndoLog("no-such-folder"), hasWebSearch: true, text: en, confirmation: { isAuto: false } };
   await screen.showEvent(event("tool_finished", { callId: "1", tool: "write_file", outcome: "failed" }));
   screen.showSwitch("glm#1", "deepseek#1", en.keys.troubles["out-of-credit"]);
   await screen.showEnd({ ...DONE, status: "stuck", error: "read_file failed 3 times in a row: no such file" });
-  for (const command of ["/help", "/status", "/auto", "/memory", "/other"]) screen.line(await runCommand(command, context));
+  for (const command of ["/help", "/status", "/auto", "/memory", "/undo", "/other"]) screen.line(await runCommand(command, context));
   assert.match(plain(), /● Write file\n {2}└ not run\n {2}! glm#1 is out of credit, switching to deepseek#1/);
   assert.match(plain(), /"Read file" failed 3 times in a row\n\n {2}1,500 tokens · 2\.1s/);
   assert.doesNotMatch(plain() + en.systemPrompt(new Date()), /[À-ÖØ-ỹ]/);
@@ -162,7 +163,7 @@ test("the English version shows no Vietnamese", async () => {
 
 test("auto-confirm is switched by its command and automatic approvals still show the whole request", async () => {
   const model = new SwitchModel(new Map([["glm#1", new ScriptedModel([])]]), new UsageMeter(":memory:", new Map()), en.keys, () => {});
-  const context: CommandContext = { model, credentials: [], memories: [new MemoryFile("no-such-memory.md")], hasWebSearch: true, text: en, confirmation: { isAuto: false } };
+  const context: CommandContext = { model, credentials: [], memories: [new MemoryFile("no-such-memory.md")], undo: new UndoLog("no-such-folder"), hasWebSearch: true, text: en, confirmation: { isAuto: false } };
   assert.match(await runCommand("/auto", context), /ON/);
   assert.equal(context.confirmation.isAuto, true);
   assert.match(await runCommand("/auto", context), /OFF/);

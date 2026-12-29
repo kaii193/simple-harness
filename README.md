@@ -134,7 +134,7 @@ App không tự trừ credit, chỉ đếm token. Lỗi mạng hoặc lỗi serv
 | Ứng dụng `app/` | Việc |
 |---|---|
 | `main.ts` | Cửa sổ chat, nối các phần lại |
-| `commands.ts` | `/model` (chọn AI), `/workspace` (đổi thư mục AI được dùng), `/status`, `/credit`, `/auto` (tự động đồng ý, tắt sẵn mỗi lần mở app), `/clear`, `/resume`, `/memory`, `/help` |
+| `commands.ts` | `/model` (chọn AI), `/workspace` (đổi thư mục AI được dùng), `/status`, `/credit`, `/auto` (tự động đồng ý, tắt sẵn mỗi lần mở app), `/clear`, `/undo` (hoàn tác lần sửa file gần nhất), `/resume`, `/memory`, `/help` |
 | `ui/` | Ô nhập, menu, phím tắt, màu và dòng đang nghĩ trong terminal |
 | `text/name.ts` | Tên của app, đổi ở đây là đổi mọi nơi |
 | `text/` | Chữ hiển thị tiếng Anh (mặc định) và tiếng Việt, chọn bằng `APP_LANGUAGE` |
@@ -147,12 +147,15 @@ App không tự trừ credit, chỉ đếm token. Lỗi mạng hoặc lỗi serv
 | `memory/`, `tools/memory.ts` | Trí nhớ lâu dài trong `MEMORY.md`; ghi hoặc xoá luôn phải hỏi, kể cả khi bật tự đồng ý |
 | `workspace/` | Thư mục AI được dùng và cách đổi; mỗi lần mở app quay về `workspace/` |
 | `memory/learner.ts` | Tự rút ghi chú từ câu người dùng gõ, sau 30 giây không hỏi hoặc khi mở app; tắt bằng `AUTO_MEMORY=off` |
-| `tools/files.ts` | Liệt kê, đọc, ghi file trong thư mục đó |
+| `workspace/undo-log.ts` | Giữ bản cũ của 50 lần sửa file gần nhất trong `data/undo/` |
+| `memory/remembered-notes.ts` | Đưa ghi chú vào prompt; ghi chú đổi giữa chừng thì nối ở cuối để không mất cache |
+| `tools/files.ts` | Liệt kê, đọc, ghi, sửa file trong thư mục đó |
 | `tools/web.ts` | Tìm web và đọc trang qua Tavily; chỉ bật khi có `TAVILY_API_KEY`, luôn hỏi trước |
 
 | Khác | Việc |
 |---|---|
 | `examples/` | Demo không cần key, và bản chat tối giản |
+| `evals/` | `npm run eval`: 4 việc thật với AI, chấm bằng file; `-- all 5` để chạy đủ 7 việc, mỗi việc 5 lần |
 | `test/` | Test của cả lõi và app |
 | `workspace/` | File agent được phép đọc, ghi |
 | `MEMORY.md` | Ghi chú AI đọc ở mọi cuộc trò chuyện; tự tạo khi có ghi chú đầu tiên, sửa tay được |

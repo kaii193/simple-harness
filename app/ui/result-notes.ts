@@ -17,6 +17,7 @@ function noteOf(tool: string, result: unknown, args: { content?: unknown }, text
   if (tool === "write_file" && typeof args.content === "string") return text.linesWritten(countLines(args.content));
   if (tool === "web_search" && Array.isArray(result)) return text.results(result.length);
   if (typeof result !== "object" || result === null) return null;
+  if ("added" in result && "removed" in result) return text.linesChanged(Number(result.added), Number(result.removed));
   if ("chats" in result && Array.isArray(result.chats)) return text.chats(result.chats.length);
   if ("files" in result && Array.isArray(result.files)) return text.files(result.files.length);
   if ("text" in result && typeof result.text === "string") return text.charactersRead(result.text.length);

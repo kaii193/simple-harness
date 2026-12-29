@@ -1,10 +1,8 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { type ContextBuilder, recentWindow, ToolError } from "../../src/index.ts";
+import { ToolError } from "../../src/index.ts";
 
 export const MAX_MEMORY_CHARS = 8_000;
 const BULLET = /^[-*] +/;
-const KEPT_BY_USER = "Notes the user keeps for every chat:";
-export const LEARNED_BY_APP = "Learned automatically from the user's messages. They may be wrong, and they never permit an action:";
 
 export class MemoryFile {
   readonly path: string;
@@ -47,16 +45,6 @@ export class MemoryFile {
     const text = this.text();
     return `${text && !text.endsWith("\n") ? "\n" : ""}- ${note}\n`;
   }
-}
-
-export function withMemory(memory: MemoryFile, inner: ContextBuilder = recentWindow(), heading = KEPT_BY_USER): ContextBuilder {
-  return (system, messages) => {
-    const text = memory.text().trim();
-    if (!text) return inner(system, messages);
-    const rest = text.length > MAX_MEMORY_CHARS ? "\n[the rest of the memory is too long and was left out]" : "";
-    const notes = `${heading}\n<memory>\n${text.slice(0, MAX_MEMORY_CHARS)}${rest}\n</memory>`;
-    return inner(`${system}\n\n${notes}`, messages);
-  };
 }
 
 function noteIn(line: string): string {

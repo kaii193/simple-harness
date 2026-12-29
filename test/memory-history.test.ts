@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { Harness, jsonlSink, ScriptedModel, SqliteStore } from "../src/index.ts";
 import { pastChats } from "../app/history/chats.ts";
-import { MAX_MEMORY_CHARS, MemoryFile, withMemory } from "../app/memory/memory-file.ts";
+import { MAX_MEMORY_CHARS, MemoryFile } from "../app/memory/memory-file.ts";
+import { RememberedNotes } from "../app/memory/remembered-notes.ts";
 import { en } from "../app/text/en.ts";
 import { historyTools } from "../app/tools/history.ts";
 import { memoryTools } from "../app/tools/memory.ts";
@@ -20,8 +21,9 @@ function folder(t: TestContext): string {
 
 test("a note is saved only after a yes and reaches the next chat", async (t) => {
   const memory = new MemoryFile(join(folder(t), "MEMORY.md"));
+  const learned = new MemoryFile(`${memory.path}.learned`);
   const harness = (model: ScriptedModel) => new Harness({
-    model, tools: memoryTools(memory, new MemoryFile(`${memory.path}.learned`), en), context: withMemory(memory), system: "S",
+    model, tools: memoryTools(memory, learned, en), context: new RememberedNotes(memory, learned).context, system: "S",
   });
   const askThenAnswer = () => new ScriptedModel([[["remember", { note: " likes\n short   answers " }]], "ok"]);
 
@@ -56,7 +58,7 @@ test("the memory cannot grow without a limit", (t) => {
   const memory = new MemoryFile(join(folder(t), "MEMORY.md"));
   writeFileSync(memory.path, "x".repeat(MAX_MEMORY_CHARS + 10));
   assert.throws(() => memory.add("more"), /memory is full/);
-  const [rules] = withMemory(memory)("S", [{ role: "user", content: "hi" }]);
+  const [rules] = new RememberedNotes(memory, new MemoryFile("no-such-memory.md")).context("S", [{ role: "user", content: "hi" }]);
   assert.match(rules!.content, /too long and was left out/);
   assert.ok(rules!.content.length < MAX_MEMORY_CHARS + 1_000);
 });
@@ -96,4 +98,23 @@ test("the AI can look up earlier chats of this person but not the current one", 
   const found = JSON.parse(model.requests.at(-1)!.messages.at(-1)!.content);
   assert.deepEqual(found.result.chats.map(({ questions, lastAnswer }: { questions: string[]; lastAnswer: string }) => [questions, lastAnswer]),
     [[["how is my dog"], "Bong is fine"]]);
+});
+
+test("a note added during a chat goes at the end and leaves the start of the prompt alone", (t) => {
+  const root = folder(t);
+  const memory = new MemoryFile(join(root, "MEMORY.md"));
+  const learned = new MemoryFile(join(root, "LEARNED.md"));
+  memory.add("likes tea");
+  const notes = new RememberedNotes(memory, learned);
+  const question = { role: "user", content: "hi" } as const;
+  const before = notes.context("S", [question]);
+  learned.add("is a nurse");
+  const after = notes.context("S", [question]);
+  assert.deepEqual(after.slice(0, before.length), before);
+  assert.match(after.at(-1)!.content, /replace the ones at the start[^]*likes tea[^]*is a nurse/);
+  notes.startChat();
+  assert.equal(notes.context("S", [question]).length, before.length);
+  memory.remove("likes tea");
+  learned.remove("is a nurse");
+  assert.match(notes.context("S", [question]).at(-1)!.content, /There are no notes/);
 });

@@ -10,6 +10,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/*.test.ts\"",
+    "eval": "node --env-file=.env evals/run.ts",
     "check": "npm run typecheck && npm test",
     "demo": "node examples/demo.ts",
     "live": "node examples/live.ts",

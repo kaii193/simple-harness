@@ -1,12 +1,13 @@
 import { mkdirSync } from "node:fs";
-import { ChatCompletionsModel, Conflict, Harness, jsonlSink, recentWindow, type Model, type PendingApproval, SqliteStore } from "../src/index.ts";
-import { type Credential, credentialsFrom, webSearchKeyFrom } from "./auth/credentials.ts";
+import { Conflict, Harness, jsonlSink, type PendingApproval, SqliteStore } from "../src/index.ts";
+import { credentialsFrom, webSearchKeyFrom } from "./auth/credentials.ts";
 import { type CommandContext, commandRows, runCommand } from "./commands.ts";
-import { OUT_OF_CREDIT_CODES } from "./credit/trouble.ts";
 import { pastChats } from "./history/chats.ts";
 import { Learner } from "./memory/learner.ts";
-import { LEARNED_BY_APP, MemoryFile, withMemory } from "./memory/memory-file.ts";
+import { MemoryFile } from "./memory/memory-file.ts";
+import { RememberedNotes } from "./memory/remembered-notes.ts";
 import { displayName } from "./models/display-name.ts";
+import { modelFor } from "./models/provider-model.ts";
 import { SwitchModel } from "./models/switch-model.ts";
 import { UsageMeter } from "./quota/usage-meter.ts";
 import { en } from "./text/en.ts";
@@ -23,6 +24,7 @@ import { RichInput } from "./ui/rich-input.ts";
 import { Screen } from "./ui/screen.ts";
 import { paint } from "./ui/theme.ts";
 import { fit } from "./ui/width.ts";
+import { UndoLog } from "./workspace/undo-log.ts";
 import { Workspace } from "./workspace/workspace.ts";
 
 const DATA_FOLDER = "data";
@@ -34,11 +36,6 @@ const LOG_PATH = `${DATA_FOLDER}/live.jsonl`;
 const ACTOR = "me";
 const MAX_TITLE_WIDTH = 50;
 const WORKSPACE_COMMAND = /^\/workspace(?:\s+|$)/;
-
-function modelFor({ provider, baseUrl, apiKey, model }: Credential): Model {
-  const extra = provider === "deepseek" ? { thinking: { type: "disabled" } } : {};
-  return new ChatCompletionsModel({ baseUrl, apiKey, model, extra, noRetryCodes: OUT_OF_CREDIT_CODES });
-}
 
 function orExit<T>(load: () => T, explain: (reason: string) => string): T {
   try {
@@ -60,11 +57,13 @@ const model: SwitchModel = new SwitchModel(new Map(credentials.map((credential) 
 const workspace = new Workspace(WORKSPACE_FOLDER, ".");
 const memory = new MemoryFile(MEMORY_PATH);
 const learned = new MemoryFile(LEARNED_PATH);
+const notes = new RememberedNotes(memory, learned);
+const undo = new UndoLog(`${DATA_FOLDER}/undo`);
 const store = new SqliteStore(`${DATA_FOLDER}/live.db`);
 const earlierChats = () => pastChats(store, LOG_PATH, ACTOR);
 const tools = [
   ...historyTools(earlierChats, text),
-  ...orderTools(text), ...fileTools(workspace, text), ...memoryTools(memory, learned, text),
+  ...orderTools(text), ...fileTools(workspace, undo, text), ...memoryTools(memory, learned, text),
   ...(webSearchKey ? webTools(webSearchKey, text) : []),
 ];
 const log = jsonlSink(LOG_PATH);
@@ -78,12 +77,12 @@ const harness = new Harness({
   model,
   tools: withResultNotes(tools, text.notes, (note) => screen.noteResult(note)),
   store,
-  context: withMemory(memory, withMemory(learned, recentWindow(), LEARNED_BY_APP)),
+  context: notes.context,
   sinks: [log, (event) => screen.showEvent(event)],
   limits: { maxToolChars: 60_000 },
   system: text.systemPrompt(new Date()),
 });
-const context: CommandContext = { model, credentials, memories: [memory, learned], hasWebSearch: webSearchKey !== null, text, confirmation: { isAuto: false } };
+const context: CommandContext = { model, credentials, memories: [memory, learned], undo, hasWebSearch: webSearchKey !== null, text, confirmation: { isAuto: false } };
 const { confirmation } = context;
 const isInteractive = process.stdin.isTTY && process.stdout.isTTY;
 const input = isInteractive ? new RichInput(process.stdin, process.stdout, text, quit) : new PlainInput(process.stdin, process.stdout, text);
@@ -144,6 +143,7 @@ async function chosenChat(): Promise<string | undefined> {
   }));
   const chat = chosen === null ? undefined : chats[chosen];
   if (!chat) return undefined;
+  notes.startChat();
   screen.clear();
   welcome();
   screen.line();
@@ -225,6 +225,7 @@ for (;;) {
   if (!question) continue;
   if (question === "/clear") {
     current = undefined;
+    notes.startChat();
     screen.clear();
     welcome();
     continue;

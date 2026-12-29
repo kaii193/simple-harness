@@ -1,7 +1,8 @@
-import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { defineTool, object, Risk, type Tool, ToolError } from "../../src/index.ts";
 import type { Text } from "../text/en.ts";
+import { saveWithUndo, type UndoLog } from "../workspace/undo-log.ts";
 import type { Workspace } from "../workspace/workspace.ts";
 import { type DiffRow, diffRows } from "./diff.ts";
 import { printableLine } from "./printable.ts";
@@ -14,7 +15,7 @@ const WINDOWS_DEVICE = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
 
 const path = { type: "string", minLength: 1, maxLength: 300, description: "Path relative to the workspace, such as notes/a.txt" } as const;
 
-export function fileTools(workspace: Workspace, { approvals: text }: Text): Tool[] {
+export function fileTools(workspace: Workspace, undo: UndoLog, { approvals: text }: Text): Tool[] {
   return [
     defineTool({
       name: "list_files",
@@ -30,19 +31,63 @@ export function fileTools(workspace: Workspace, { approvals: text }: Text): Tool
     }),
     defineTool({
       name: "write_file",
-      description: "Create a text file in the workspace, or replace its whole content.",
+      description: "Create a text file in the workspace, or replace its whole content. To change part of a file, use edit_file.",
       parameters: object({ path, content: { type: "string", maxLength: MAX_FILE_CHARS } }, ["path", "content"]),
       risk: Risk.Sensitive,
       summary: (args) => describeWrite(workspace.root, args.path, args.content, text),
       run(args) {
         const target = locate(workspace.root, args.path);
         if (isFolder(target)) throw new ToolError("this path is a folder");
-        mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(target, args.content, "utf8");
+        saveWithUndo(undo, target, args.content);
         return { path: args.path, characters: args.content.length };
       },
     }),
+    defineTool({
+      name: "edit_file",
+      description: "Change part of a text file: replaces old_text, which must occur exactly once, with new_text. Copy old_text exactly and keep it short.",
+      parameters: object({
+        path, old_text: { type: "string", minLength: 1, maxLength: MAX_FILE_CHARS }, new_text: { type: "string", maxLength: MAX_FILE_CHARS },
+      }, ["path", "old_text", "new_text"]),
+      risk: (args) => isPossible(() => edited(workspace.root, args)) ? Risk.Sensitive : Risk.Read,
+      summary: (args) => describeEdit(workspace.root, args, text),
+      run(args) {
+        const { target, before, after } = edited(workspace.root, args);
+        saveWithUndo(undo, target, after);
+        const marks = diffRows(before, after).map(({ mark }) => mark);
+        return { path: args.path, added: marks.filter((mark) => mark === "+").length, removed: marks.filter((mark) => mark === "-").length };
+      },
+    }),
   ];
+}
+
+interface Edit {
+  path: string;
+  old_text: string;
+  new_text: string;
+}
+
+function edited(root: string, { path: requested, old_text: wanted, new_text: replacement }: Edit) {
+  const target = locate(root, requested);
+  const before = readText(target);
+  if (!Buffer.from(before).equals(readFileSync(target))) throw new ToolError("this file is not UTF-8 text, so it cannot be edited safely");
+  const withFileBreaks = (text: string) => before.includes("\r\n") ? text.replaceAll(/\r?\n/g, "\r\n") : text;
+  const old = before.includes(wanted) ? wanted : withFileBreaks(wanted);
+  const at = before.indexOf(old);
+  if (at < 0) throw new ToolError("old_text was not found; read the file again and copy the text exactly");
+  if (before.indexOf(old, at + 1) >= 0) throw new ToolError("old_text occurs more than once; add the lines around it");
+  const after = before.slice(0, at) + withFileBreaks(replacement) + before.slice(at + old.length);
+  if (after === before) throw new ToolError("old_text and new_text are the same");
+  if (after.length > MAX_FILE_CHARS) throw new ToolError(`the file would be longer than ${MAX_FILE_CHARS} characters`);
+  return { target, before, after };
+}
+
+function isPossible(work: () => unknown): boolean {
+  try {
+    work();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function locate(root: string, requested: string): string {
@@ -99,9 +144,19 @@ function listFiles(root: string): { files: string[]; complete: boolean } {
 }
 
 function describeWrite(root: string, requested: string, content: string, text: Text["approvals"]): string {
-  const rows = diffRows(currentText(root, requested), content);
+  const title = `${describeTarget(root, requested, text)} (${text.characters(content.length)})`;
+  return describeChange(title, currentText(root, requested), content, text);
+}
+
+function describeEdit(root: string, edit: Edit, text: Text["approvals"]): string {
+  const { before, after } = edited(root, edit);
+  return describeChange(text.edit(printableLine(edit.path)), before, after, text);
+}
+
+function describeChange(title: string, before: string, after: string, text: Text["approvals"]): string {
+  const rows = diffRows(before, after);
   return [
-    `${describeTarget(root, requested, text)} (${text.characters(content.length)})`,
+    title,
     ...rows.slice(0, MAX_SHOWN_ROWS).map((row) => describeRow(row, text)),
     ...(rows.length > MAX_SHOWN_ROWS ? [text.more(rows.length - MAX_SHOWN_ROWS)] : []),
     text.write,

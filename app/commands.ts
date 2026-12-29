@@ -4,7 +4,8 @@ import type { MemoryFile } from "./memory/memory-file.ts";
 import { displayName } from "./models/display-name.ts";
 import type { SlotStatus, SwitchModel } from "./models/switch-model.ts";
 import type { Text } from "./text/en.ts";
-import { printable } from "./tools/printable.ts";
+import type { UndoLog } from "./workspace/undo-log.ts";
+import { printable, printableLine } from "./tools/printable.ts";
 import { paint } from "./ui/theme.ts";
 import type { CommandRow } from "./ui/user-input.ts";
 
@@ -14,6 +15,7 @@ export interface CommandContext {
   model: SwitchModel;
   credentials: readonly Credential[];
   memories: readonly MemoryFile[];
+  undo: UndoLog;
   hasWebSearch: boolean;
   text: Text;
   confirmation: { isAuto: boolean };
@@ -22,7 +24,7 @@ export interface CommandContext {
 export function commandRows({ commands }: Text): CommandRow[] {
   return [
     ["/model", commands.model], ["/workspace", commands.workspace], ["/memory", commands.memory],
-    ["/resume", commands.resume], ["/clear", commands.clear], ["/auto", commands.auto],
+    ["/undo", commands.undo], ["/resume", commands.resume], ["/clear", commands.clear], ["/auto", commands.auto],
     ["/status", commands.status], ["/credit", commands.credit], ["/help", commands.help], ["/exit", commands.exit],
   ];
 }
@@ -33,11 +35,20 @@ export async function runCommand(command: string, context: CommandContext): Prom
   if (command === "/status") return statusText(context);
   if (command === "/credit") return (await Promise.all(credentials.map((credential) => creditLine(credential, model.names, text)))).join("\n");
   if (command === "/memory") return memoryText(context);
+  if (command === "/undo") return undoText(context);
   if (command === "/auto") {
     confirmation.isAuto = !confirmation.isAuto;
     return confirmation.isAuto ? paint.warning(`  ! ${text.commands.autoOn}`) : `  ${paint.good("√")} ${text.commands.autoOff}`;
   }
   return `${paint.bad(`  × ${text.commands.unknown(command)}`)}\n${helpText(text)}`;
+}
+
+function undoText({ undo, text: { commands } }: CommandContext): string {
+  const undone = undo.undo();
+  if (!undone) return `  ${commands.nothingToUndo}`;
+  const path = printableLine(undone.path);
+  if (undone.outcome === "changed-since") return paint.warning(`  ! ${commands.changedSince(path, undone.copy)}`);
+  return `  ${paint.good("√")} ${undone.outcome === "restored" ? commands.restored(path) : commands.removed(path)}`;
 }
 
 function memoryText({ memories, text: { commands } }: CommandContext): string {
