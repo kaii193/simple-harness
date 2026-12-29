@@ -18,7 +18,6 @@ export interface CommandContext {
   undo: UndoLog;
   hasWebSearch: boolean;
   text: Text;
-  confirmation: { isAuto: boolean };
 }
 
 export function commandRows({ commands }: Text): CommandRow[] {
@@ -30,16 +29,12 @@ export function commandRows({ commands }: Text): CommandRow[] {
 }
 
 export async function runCommand(command: string, context: CommandContext): Promise<string> {
-  const { model, credentials, text, confirmation } = context;
+  const { model, credentials, text } = context;
   if (command === "/help") return helpText(text);
   if (command === "/status") return statusText(context);
   if (command === "/credit") return (await Promise.all(credentials.map((credential) => creditLine(credential, model.names, text)))).join("\n");
   if (command === "/memory") return memoryText(context);
   if (command === "/undo") return undoText(context);
-  if (command === "/auto") {
-    confirmation.isAuto = !confirmation.isAuto;
-    return confirmation.isAuto ? paint.warning(`  ! ${text.commands.autoOn}`) : `  ${paint.good("√")} ${text.commands.autoOff}`;
-  }
   return `${paint.bad(`  × ${text.commands.unknown(command)}`)}\n${helpText(text)}`;
 }
 

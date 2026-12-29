@@ -43,7 +43,7 @@ export const vi: Text = {
     needsApproval: "Cần bạn đồng ý",
     approvalKeys: (yes, no) => `${yes} đồng ý, ${no} từ chối`,
     autoApproved: "tự động đồng ý",
-    choices: { yes: "Có", always: "Có, và đừng hỏi lại cho đến khi thoát", no: "Không" },
+    choices: { yes: "Có", always: "Có, và đồng ý mọi việc cho đến khi thoát", alwaysSafe: "Có, và từ nay tự đồng ý việc đơn giản", no: "Không" },
     choiceHint: "↑↓ chọn, enter xác nhận, esc là không",
     progress: (seconds, tokens) => `${seconds} giây · ${tokens} token · esc để ngắt`,
     usage: (tokens, seconds) => `${tokens} token · ${seconds} giây`,
@@ -63,7 +63,7 @@ export const vi: Text = {
     },
   },
   input: {
-    footer: (isAuto) => isAuto ? "tự đồng ý đang BẬT (shift+tab để tắt) · / để xem lệnh" : "/ để xem lệnh",
+    footer: (mode) => ({ ask: "", safe: "tự đồng ý việc đơn giản (shift+tab để đổi) · ", all: "tự đồng ý MỌI VIỆC (shift+tab để đổi) · " })[mode] + "/ để xem lệnh",
     pressAgain: "Bấm ctrl+c lần nữa để thoát",
   },
   notes: {
@@ -93,7 +93,7 @@ export const vi: Text = {
     unknown: (command) => `Không có lệnh ${command}`,
     status: "Token đã dùng hôm nay, và tìm web đang bật hay tắt",
     credit: "Số dư tài khoản",
-    auto: "Bật hoặc tắt tự động đồng ý",
+    auto: "Chọn việc AI được làm mà không cần hỏi",
     model: "Chọn AI",
     pickModel: "Dùng AI nào?",
     workspace: "Xem hoặc đổi thư mục AI được dùng",
@@ -131,14 +131,18 @@ export const vi: Text = {
     chat: (title, questions, time) => `${time}  ${title} (${questions} câu hỏi)`,
     busyChat: "Cuộc trò chuyện này đang chạy ở cửa sổ khác. Hãy thử lại khi nó xong.",
     shortcuts: [
-      ["↑ ↓", "Câu hỏi trước đó"], ["alt+enter", "Xuống dòng (hoặc kết thúc dòng bằng \\)"], ["shift+tab", "Bật hoặc tắt tự đồng ý"],
+      ["↑ ↓", "Câu hỏi trước đó"], ["alt+enter", "Xuống dòng (hoặc kết thúc dòng bằng \\)"], ["shift+tab", "Đổi việc AI được làm mà không cần hỏi"],
       ["space", "Hiện hết câu trả lời ngay"], ["esc", "Ngắt, hoặc xoá ô nhập"], ["ctrl+c 2 lần", "Thoát"],
     ],
     exit: "Thoát",
     unlimited: (used) => `${used} token hôm nay, không giới hạn`,
     limited: (used, limit) => `${used} / ${limit} token hôm nay`,
-    autoOn: "Tự động đồng ý đang BẬT: ghi file và dùng web mà không hỏi. /undo hoàn tác từng lần sửa file.",
-    autoOff: "Tự động đồng ý đã TẮT: bạn sẽ được hỏi trước mỗi thao tác",
+    pickApproval: "AI được làm gì mà không cần hỏi?",
+    approvalModes: {
+      ask: "Hỏi trước mỗi thao tác",
+      safe: "Tự đồng ý việc đơn giản: sửa file (/undo lấy lại được), chạy lệnh sandbox",
+      all: "Tự đồng ý mọi việc cho đến khi thoát, cả web (trừ ghi nhớ)",
+    },
   },
   balance: {
     notOffered: "không có API xem số dư, hãy xem trên trang web của nhà cung cấp",

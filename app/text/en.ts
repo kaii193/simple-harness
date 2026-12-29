@@ -1,3 +1,4 @@
+import type { Mode } from "../approval/approval-mode.ts";
 import type { Trouble } from "../credit/trouble.ts";
 import { inEnglish } from "./core-errors.ts";
 import { APP_NAME } from "./name.ts";
@@ -52,7 +53,7 @@ export const en = {
     needsApproval: "Needs your approval",
     approvalKeys: (yes: string, no: string) => `${yes} yes, ${no} no`,
     autoApproved: "approved automatically",
-    choices: { yes: "Yes", always: "Yes, and do not ask again until I quit", no: "No" },
+    choices: { yes: "Yes", always: "Yes, and approve everything until I quit", alwaysSafe: "Yes, and approve simple tasks from now on", no: "No" },
     choiceHint: "↑↓ choose, enter confirm, esc says no",
     progress: (seconds: number, tokens: string) => `${seconds}s · ${tokens} tokens · esc to interrupt`,
     usage: (tokens: string, seconds: string) => `${tokens} tokens · ${seconds}s`,
@@ -72,7 +73,7 @@ export const en = {
     },
   },
   input: {
-    footer: (isAuto: boolean): string => isAuto ? "auto-confirm ON (shift+tab turns it off) · / for commands" : "/ for commands",
+    footer: (mode: Mode): string => ({ ask: "", safe: "simple tasks approved (shift+tab changes it) · ", all: "EVERYTHING approved (shift+tab changes it) · " })[mode] + "/ for commands",
     pressAgain: "Press ctrl+c again to quit",
   },
   notes: {
@@ -97,7 +98,7 @@ export const en = {
     unknown: (command: string) => `There is no command ${command}`,
     status: "Tokens used today, and whether web search is on",
     credit: "Account balance",
-    auto: "Turn auto-confirm on or off",
+    auto: "Choose what is approved without asking",
     model: "Choose the AI",
     pickModel: "Which AI should answer?",
     workspace: "Show or change the folder the AI can use",
@@ -136,14 +137,18 @@ export const en = {
     chat: (title: string, questions: number, time: string) => `${time}  ${title} (${count(questions, "question")})`,
     busyChat: "This conversation is running in another window. Try again when it has finished.",
     shortcuts: [
-      ["↑ ↓", "Earlier questions"], ["alt+enter", "New line (or end the line with \\)"], ["shift+tab", "Turn auto-confirm on or off"],
+      ["↑ ↓", "Earlier questions"], ["alt+enter", "New line (or end the line with \\)"], ["shift+tab", "Change what is approved without asking"],
       ["space", "Show the rest of the answer at once"], ["esc", "Interrupt, or clear the input"], ["ctrl+c twice", "Quit"],
     ] as [keys: string, meaning: string][],
     exit: "Quit",
     unlimited: (used: string) => `${used} tokens today, no limit`,
     limited: (used: string, limit: string) => `${used} / ${limit} tokens today`,
-    autoOn: "Auto-confirm is ON: files are written and the web is used without asking. /undo takes back file changes one by one.",
-    autoOff: "Auto-confirm is OFF: you are asked before each action",
+    pickApproval: "What may the AI do without asking?",
+    approvalModes: {
+      ask: "Ask before each action",
+      safe: "Approve simple tasks: change files (/undo takes it back), run sandbox commands",
+      all: "Approve everything until I quit, the web too (not saved notes)",
+    },
   },
   balance: {
     notOffered: "no balance API, please check the provider's website",

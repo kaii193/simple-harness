@@ -103,8 +103,8 @@ export class RichInput implements UserInput {
     }, draw);
   }
 
-  approve(): Promise<Approval> {
-    const { yes, always, no } = this.#text.run.choices;
+  approve(always: string): Promise<Approval> {
+    const { yes, no } = this.#text.run.choices;
     const choices: [Approval, string][] = [["yes", yes], ["always", always], ["no", no]];
     let chosen = 0;
     const draw = () => this.#region.draw([

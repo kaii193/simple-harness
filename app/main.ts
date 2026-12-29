@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { Conflict, Harness, jsonlSink, type PendingApproval, SqliteStore } from "../src/index.ts";
+import { ApprovalMode, isSafe, MODES } from "./approval/approval-mode.ts";
 import { credentialsFrom, webSearchKeyFrom } from "./auth/credentials.ts";
 import { type CommandContext, commandRows, runCommand } from "./commands.ts";
 import { pastChats } from "./history/chats.ts";
@@ -17,7 +18,7 @@ import { fileHelper } from "./tools/file-helper.ts";
 import { fileTools } from "./tools/files.ts";
 import { historyTools } from "./tools/history.ts";
 import { mcpTools } from "./tools/mcp.ts";
-import { ALWAYS_ASK, memoryTools } from "./tools/memory.ts";
+import { memoryTools } from "./tools/memory.ts";
 import { orderTools } from "./tools/orders.ts";
 import { printableLine } from "./tools/printable.ts";
 import { sandboxTools } from "./tools/sandbox.ts";
@@ -99,8 +100,8 @@ const newHarness = () => new Harness({
   system: text.systemPrompt(new Date()),
 });
 let harness = newHarness();
-const context: CommandContext = { model, credentials, memories: [memory, learned], undo, hasWebSearch: webSearchKey !== null, text, confirmation: { isAuto: false } };
-const { confirmation } = context;
+const context: CommandContext = { model, credentials, memories: [memory, learned], undo, hasWebSearch: webSearchKey !== null, text };
+const approvalMode = new ApprovalMode(`${DATA_FOLDER}/approval.json`);
 const isInteractive = process.stdin.isTTY && process.stdout.isTTY;
 const input = isInteractive ? new RichInput(process.stdin, process.stdout, text, quit) : new PlainInput(process.stdin, process.stdout, text);
 
@@ -110,11 +111,12 @@ function quit(): never {
 }
 
 async function isApproved({ tool, summary }: PendingApproval): Promise<boolean> {
-  const isAuto = confirmation.isAuto && !ALWAYS_ASK.has(tool);
+  const isAuto = approvalMode.allows(tool);
   screen.showApproval(summary, { isAuto });
   if (isAuto) return true;
-  const reply = await input.approve();
-  if (reply === "always") confirmation.isAuto = true;
+  const { always, alwaysSafe } = text.run.choices;
+  const reply = await input.approve(isSafe(tool) ? alwaysSafe : always);
+  if (reply === "always") approvalMode.use(isSafe(tool) ? "safe" : "all");
   return reply !== "no";
 }
 
@@ -222,6 +224,16 @@ async function usedWorkspace(): Promise<string | undefined> {
   return chosen === null ? undefined : folders[chosen];
 }
 
+async function chooseApprovalMode(): Promise<void> {
+  const { pickApproval, approvalModes } = text.commands;
+  screen.line(`  ${paint.strong(pickApproval)}`);
+  const chosen = await input.pick(MODES.map((mode) => approvalModes[mode]), MODES.indexOf(approvalMode.current));
+  const mode = chosen === null ? undefined : MODES[chosen];
+  if (!mode) return;
+  approvalMode.use(mode);
+  screen.line(`  ${paint.good("√")} ${approvalModes[mode]}`);
+}
+
 async function chooseSandbox(): Promise<void> {
   const { commands } = text;
   screen.line(`  ${paint.strong(commands.pickSandbox)}`);
@@ -249,9 +261,9 @@ for (;;) {
     screen.line();
   }
   const asked = await input.ask({
-    footer: () => text.input.footer(confirmation.isAuto),
+    footer: () => text.input.footer(approvalMode.current),
     commands: commandRows(text),
-    onToggleAuto: () => { confirmation.isAuto = !confirmation.isAuto; },
+    onToggleAuto: () => approvalMode.useNext(),
   });
   const question = asked?.trim();
   if (question === undefined || question === "exit" || question === "/exit") quit();
@@ -270,6 +282,10 @@ for (;;) {
   }
   if (question === "/model") {
     await chooseModel();
+    continue;
+  }
+  if (question === "/auto") {
+    await chooseApprovalMode();
     continue;
   }
   if (question === "/sandbox") {

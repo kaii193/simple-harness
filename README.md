@@ -138,7 +138,7 @@ App không tự trừ credit, chỉ đếm token. Lỗi mạng hoặc lỗi serv
 | Ứng dụng `app/` | Việc |
 |---|---|
 | `main.ts` | Cửa sổ chat, nối các phần lại |
-| `commands.ts` | `/model` (chọn AI), `/workspace` (đổi thư mục AI được dùng), `/sandbox` (bật hoặc tắt chạy lệnh), `/status`, `/credit`, `/auto` (tự động đồng ý, tắt sẵn mỗi lần mở app), `/clear`, `/undo` (hoàn tác lần sửa file gần nhất), `/resume`, `/memory`, `/help` |
+| `commands.ts` | `/model` (chọn AI), `/workspace` (đổi thư mục AI được dùng), `/sandbox` (bật hoặc tắt chạy lệnh), `/status`, `/credit`, `/auto` (chọn mức tự đồng ý), `/clear`, `/undo` (hoàn tác lần sửa file gần nhất), `/resume`, `/memory`, `/help` |
 | `ui/` | Ô nhập, menu, phím tắt, màu và dòng đang nghĩ trong terminal |
 | `text/name.ts` | Tên của app, đổi ở đây là đổi mọi nơi |
 | `text/` | Chữ hiển thị tiếng Anh (mặc định) và tiếng Việt, chọn bằng `APP_LANGUAGE` |
@@ -148,6 +148,7 @@ App không tự trừ credit, chỉ đếm token. Lỗi mạng hoặc lỗi serv
 | `models/switch-model.ts` | Chuyển sang key khác |
 | `history/` | Danh sách cuộc trò chuyện cũ cho `/resume` |
 | `tools/history.ts` | Cho AI xem tóm lược các cuộc trò chuyện gần đây khi bạn hỏi về lần trước |
+| `approval/approval-mode.ts` | Ba mức: hỏi hết, tự đồng ý việc đơn giản (sửa file, lệnh sandbox; nhớ qua lần mở sau), tự đồng ý mọi việc (chỉ đến khi thoát) |
 | `memory/`, `tools/memory.ts` | Trí nhớ lâu dài trong `MEMORY.md`; ghi hoặc xoá luôn phải hỏi, kể cả khi bật tự đồng ý |
 | `workspace/` | Thư mục AI được dùng và cách đổi; mỗi lần mở app quay về `workspace/` |
 | `memory/learner.ts` | Tự rút ghi chú từ câu người dùng gõ, sau 30 giây không hỏi hoặc khi mở app; tắt bằng `AUTO_MEMORY=off` |
@@ -157,7 +158,7 @@ App không tự trừ credit, chỉ đếm token. Lỗi mạng hoặc lỗi serv
 | `tools/files.ts` | Liệt kê, đọc, ghi, sửa file trong thư mục đó |
 | `tools/file-helper.ts` | Agent con đọc nhiều file rồi trả lời một câu hỏi |
 | `tools/mcp.ts` | Đọc `mcp.json` và nối các máy chủ trong đó |
-| `tools/sandbox.ts` | Chạy lệnh trên bản sao của thư mục làm việc, không mạng, luôn hỏi trước; bật sẵn, đổi bằng `/sandbox` |
+| `tools/sandbox.ts` | Chạy lệnh trên bản sao của thư mục làm việc, không mạng; bật sẵn, đổi bằng `/sandbox` |
 | `sandbox/light-shell.ts` | Cách chạy chính: `just-bash` (có sẵn Python và JavaScript) trong một tiến trình Node bị khoá quyền |
 | `sandbox/linux-shell.ts` | Dự phòng khi cần chương trình thật như `git`: bubblewrap trên Linux. Trên Windows phải bật `SANDBOX_WSL=on` để chạy qua WSL; đang tắt sẵn vì từng làm Ubuntu trong WSL bị kẹt |
 | `tools/web.ts` | Tìm web và đọc trang qua Tavily; chỉ bật khi có `TAVILY_API_KEY`, luôn hỏi trước |

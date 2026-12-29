@@ -87,7 +87,7 @@ test("only a clear yes approves", async () => {
     ["n", "no"], ["3", "no"], ["\u0003", "no"], [`${UP}\r`, "no"], ["xq n", "no"],
   ] as const) {
     const { input, press } = keyboard();
-    const reply = input.approve();
+    const reply = input.approve("Always");
     press(typed);
     assert.equal(await reply, expected, JSON.stringify(typed));
   }
