@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { type ContextBuilder, recentWindow } from "./context.ts";
 import { redact, type Sink } from "./events.ts";
-import type { Model } from "./model.ts";
+import type { Model, Reply } from "./model.ts";
 import { type Decision, type Policy, riskPolicy } from "./policy.ts";
 import { canonical, Conflict, SqliteStore, type Store } from "./store.ts";
+import { type SummaryOptions, summaryEnd, summaryRequest, visibleMessages } from "./summary.ts";
 import { OutcomeUnknown, riskOf, type Tool, ToolError, ToolRegistry } from "./tools.ts";
-import { type Args, type Outcome, Risk, type RunResult, type Session, type ToolCall, type TokenSplit } from "./types.ts";
+import { type Args, type Message, type Outcome, Risk, type RunResult, type Session, type ToolCall, type TokenSplit, type UserInput } from "./types.ts";
 
 export interface Limits {
   maxSteps: number;
@@ -14,6 +15,7 @@ export interface Limits {
   maxVerifyRounds: number;
   maxSameFailure: number;
   maxToolChars: number;
+  maxParallelReads: number;
   modelTimeoutMs: number;
   toolTimeoutMs: number;
   approvalTtlMs: number;
@@ -27,6 +29,7 @@ export const DEFAULT_LIMITS: Limits = {
   maxVerifyRounds: 3,
   maxSameFailure: 3,
   maxToolChars: 20_000,
+  maxParallelReads: 5,
   modelTimeoutMs: 120_000,
   toolTimeoutMs: 60_000,
   approvalTtlMs: 10 * 60_000,
@@ -62,6 +65,7 @@ export interface HarnessOptions {
   limits?: Partial<Limits>;
   context?: ContextBuilder;
   hooks?: Hooks;
+  summary?: SummaryOptions;
 }
 
 export interface RunOptions {
@@ -99,6 +103,7 @@ export class Harness {
   readonly #sinks: Sink[];
   readonly #context: ContextBuilder;
   readonly #hooks: Hooks;
+  readonly #summary: SummaryOptions | undefined;
 
   constructor(options: HarnessOptions) {
     this.#model = options.model;
@@ -109,16 +114,17 @@ export class Harness {
     this.#sinks = options.sinks ?? [];
     this.#context = options.context ?? recentWindow();
     this.#hooks = options.hooks ?? {};
+    this.#summary = options.summary;
     this.store = options.store ?? new SqliteStore();
     this.limits = { ...DEFAULT_LIMITS, ...options.limits };
   }
 
   // --- entry points ---------------------------------------------------------------------------
 
-  async run(goal: string, options: RunOptions & { sessionId?: string }): Promise<RunResult> {
+  async run(goal: UserInput, options: RunOptions & { sessionId?: string }): Promise<RunResult> {
     const session: Session = {
       id: options.sessionId ?? randomUUID(), actor: options.actor, status: "running",
-      messages: [{ role: "user", content: goal }], pending: [], startedCall: null, receipts: [],
+      messages: [userMessage(goal)], pending: [], startedCall: null, receipts: [],
       usage: { steps: 0, tokens: 0, ms: 0 }, totalTokens: 0, callCount: 0, verifyRounds: 0,
       failing: null, error: null, version: 0,
     };
@@ -135,7 +141,7 @@ export class Harness {
   }
 
   /** The next message in the same conversation. An unanswered approval is dropped; the budget restarts. */
-  async send(sessionId: string, text: string, options: RunOptions): Promise<RunResult> {
+  async send(sessionId: string, input: UserInput, options: RunOptions): Promise<RunResult> {
     return this.#leasedSession(sessionId, options, async (session, leased) => {
       for (const call of [...session.pending]) {
         if (call.id === session.startedCall) {
@@ -145,7 +151,7 @@ export class Harness {
           await this.#finish(session, call, "failed", "not run: the person sent a new message instead");
         }
       }
-      session.messages.push({ role: "user", content: text });
+      session.messages.push(userMessage(input));
       session.usage = { steps: 0, tokens: 0, ms: 0 };
       session.verifyRounds = 0;
       session.failing = null;
@@ -177,11 +183,14 @@ export class Harness {
   async #drive(session: Session, options: LeasedOptions): Promise<RunResult> {
     session.status = "running";
     session.error = null;
+    delete session.hasSummaryFailed;
     while (session.status === "running") {
       const began = performance.now();
       const [call] = session.pending;
       const last = session.messages.at(-1);
+      const reads = this.#readsAtFront(session);
       if (options.signal?.aborted) session.status = "cancelled";
+      else if (reads.length > 1) await this.#settleTogether(session, reads, options);
       else if (call) await this.#settle(session, call, options);
       else if (last?.role === "assistant" && last.cutShort) session.messages.push({ role: "user", content: ASK_FOR_REST });
       else if (last?.role === "assistant") await this.#verify(session);
@@ -207,12 +216,30 @@ export class Harness {
     return false;
   }
 
+  async #shorten(session: Session, options: RunOptions): Promise<void> {
+    const until = this.#summary && !session.hasSummaryFailed && summaryEnd(session, this.#summary);
+    if (!until) return;
+    try {
+      const reply = await withDeadline(this.limits.modelTimeoutMs, options.signal, (signal) =>
+        this.#model.complete({
+          messages: summaryRequest(session, until), tools: [], signal, ...(options.onText && { onText: () => {} }) }));
+      countTokens(session, reply);
+      if (reply.cutShort || !reply.text.trim()) throw new Error("the summary was not complete");
+      session.summary = { text: reply.text.trim(), until };
+      await this.#emit(session, "history_summarized", { until, tokens: reply.tokens });
+    } catch (error) {
+      session.hasSummaryFailed = true;
+      await this.#emit(session, "summary_failed", { error: describe(error) });
+    }
+  }
+
   async #think(session: Session, options: RunOptions): Promise<void> {
+    await this.#shorten(session, options);
     let reply;
     try {
       reply = await withDeadline(this.limits.modelTimeoutMs, options.signal, (signal) =>
         this.#model.complete({
-          messages: this.#context(this.#system, session.messages), tools: this.#tools.specs(), signal,
+          messages: this.#context(this.#system, visibleMessages(session)), tools: this.#tools.specs(), signal,
           ...(options.onText && { onText: options.onText }),
         }));
     } catch (error) {
@@ -221,14 +248,12 @@ export class Harness {
       return;
     }
     session.usage.steps += 1;
-    session.usage.tokens += reply.tokens;
-    session.totalTokens += reply.tokens;
-    if (reply.split) session.usage.split = sumOf(session.usage.split, reply.split);
-    const { cutShort } = reply;
+    countTokens(session, reply);
+    const { cutShort, reasoning } = reply;
     // Our own ids: unique for the whole session, so approvals and idempotency keys never collide.
     const toolCalls = reply.toolCalls.map((call): ToolCall => ({
       ...call, id: `call_${++session.callCount}`, ...(cutShort && { parseError: CUT_CALL }) }));
-    session.messages.push({ role: "assistant", content: reply.text, toolCalls, ...(cutShort && { cutShort }) });
+    session.messages.push({ role: "assistant", content: reply.text, ...(reasoning && { reasoning }), toolCalls, ...(cutShort && { cutShort }) });
     session.pending = [...toolCalls];
     await this.#emit(session, "model_replied", {
       tokens: reply.tokens, tools: toolCalls.map((call) => call.name), ...(reply.split && { split: reply.split }), ...(cutShort && { cutShort }) });
@@ -259,6 +284,37 @@ export class Harness {
     }
   }
 
+  #readsAtFront(session: Session): ToolCall[] {
+    const { pending, startedCall } = session;
+    const isPlainRead = (call: ToolCall) => {
+      const tool = this.#tools.resolve(call);
+      return typeof tool !== "string" && (tool.risk ?? Risk.Read) === Risk.Read && call.id !== startedCall;
+    };
+    const end = pending.findIndex((call) => !isPlainRead(call));
+    return pending.slice(0, end < 0 ? pending.length : end).slice(0, this.limits.maxParallelReads);
+  }
+
+  async #settleTogether(session: Session, calls: ToolCall[], options: LeasedOptions): Promise<void> {
+    const started: { call: ToolCall; tool: Tool; info: ToolCallInfo; problem: string | null }[] = [];
+    for (const call of calls) {
+      const tool = this.#tools.resolve(call);
+      if (typeof tool === "string" || (await this.#decide(tool, call, session)).action !== "allow") break;
+      const info = infoOf(session, call);
+      const problem = await this.#prepare(info, options);
+      if (!problem) await this.#emit(session, "tool_started", { callId: call.id, tool: tool.name, arguments: call.arguments });
+      started.push({ call, tool, info, problem });
+    }
+    if (!started.length) return this.#settle(session, calls[0]!, options);
+    await this.#save(session, options);
+    const finished = await Promise.all(started.map(async ({ call, tool, info, problem }) => ({
+      call, info, problem, ...(problem ? { outcome: "failed" as const, output: `not run: ${problem}` } : await this.#perform(session, call, tool, options)),
+    })));
+    for (const { call, info, problem, outcome, output } of finished) {
+      if (!problem) await this.#report(session, { ...info, outcome, result: output }, options);
+      await this.#finish(session, call, outcome, output);
+    }
+  }
+
   async #settle(session: Session, call: ToolCall, options: LeasedOptions): Promise<void> {
     const tool = this.#tools.resolve(call);
     const wasStarted = session.startedCall === call.id;
@@ -267,8 +323,7 @@ export class Harness {
     }
     const writes = riskOf(tool, call.arguments) > Risk.Read;
 
-    const info: ToolCallInfo = {
-      tool: tool.name, args: call.arguments, callId: call.id, sessionId: session.id, actor: session.actor };
+    const info = infoOf(session, call);
     if (wasStarted) {
       // An earlier process stopped between starting this call and saving its result.
       if (writes && !tool.idempotent) {
@@ -287,22 +342,28 @@ export class Harness {
       await this.#save(session, options);
     }
 
-    let outcome: Outcome = "done";
-    let output: unknown;
+    const { outcome, output } = await this.#perform(session, call, tool, options);
+    await this.#report(session, { ...info, outcome, result: output }, options);
+    await this.#finish(session, call, outcome, output);
+  }
+
+  async #perform(session: Session, call: ToolCall, tool: Tool, options: RunOptions): Promise<{ outcome: Outcome; output: unknown }> {
+    const writes = riskOf(tool, call.arguments) > Risk.Read;
     try {
-      output = await withDeadline(tool.timeoutMs ?? this.limits.toolTimeoutMs, options.signal, (signal) =>
+      const output = await withDeadline(tool.timeoutMs ?? this.limits.toolTimeoutMs, options.signal, (signal) =>
         tool.run(call.arguments, {
           actor: session.actor, sessionId: session.id, idempotencyKey: `${session.id}:${call.id}`,
           signal, secrets: options.secrets ?? {},
         })) ?? null;
       JSON.stringify(output);
+      return { outcome: "done", output };
     } catch (error) {
-      outcome = error instanceof ToolError || !writes ? "failed" : "unknown";
-      output = error instanceof ToolError || error instanceof OutcomeUnknown ? error.message
-        : error instanceof Error ? error.name : "error";
+      return {
+        outcome: error instanceof ToolError || !writes ? "failed" : "unknown",
+        output: error instanceof ToolError || error instanceof OutcomeUnknown ? error.message
+          : error instanceof Error ? error.name : "error",
+      };
     }
-    await this.#report(session, { ...info, outcome, result: output }, options);
-    await this.#finish(session, call, outcome, output);
   }
 
   async #prepare(info: ToolCallInfo, options: RunOptions): Promise<string | null> {
@@ -445,6 +506,21 @@ export class Harness {
     };
     for (const sink of this.#sinks) await sink(event);
   }
+}
+
+function userMessage(input: UserInput): Message {
+  if (typeof input === "string") return { role: "user", content: input };
+  return { role: "user", content: input.text, ...(input.images?.length && { images: input.images }) };
+}
+
+function infoOf(session: Session, { id, name, arguments: args }: ToolCall): ToolCallInfo {
+  return { tool: name, args, callId: id, sessionId: session.id, actor: session.actor };
+}
+
+function countTokens(session: Session, { tokens, split }: Reply): void {
+  session.usage.tokens += tokens;
+  session.totalTokens += tokens;
+  if (split) session.usage.split = sumOf(session.usage.split, split);
 }
 
 function sumOf(total: TokenSplit = { input: 0, output: 0, cached: 0 }, { input, output, cached }: TokenSplit): TokenSplit {

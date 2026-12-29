@@ -24,6 +24,7 @@ import { RichInput } from "./ui/rich-input.ts";
 import { Screen } from "./ui/screen.ts";
 import { paint } from "./ui/theme.ts";
 import { fit } from "./ui/width.ts";
+import { attachedImages } from "./workspace/attached-images.ts";
 import { UndoLog } from "./workspace/undo-log.ts";
 import { Workspace } from "./workspace/workspace.ts";
 
@@ -32,6 +33,7 @@ const WORKSPACE_FOLDER = "workspace";
 const MEMORY_PATH = "MEMORY.md";
 const LEARNED_PATH = "LEARNED.md";
 const LEARN_AFTER_IDLE_MS = 30_000;
+const SUMMARY = { atChars: 150_000, keepChars: 40_000 };
 const LOG_PATH = `${DATA_FOLDER}/live.jsonl`;
 const ACTOR = "me";
 const MAX_TITLE_WIDTH = 50;
@@ -46,13 +48,15 @@ function orExit<T>(load: () => T, explain: (reason: string) => string): T {
   }
 }
 
+const isSwitchedOn = (value: string | undefined) => value?.trim().toLowerCase() === "on";
 const text = orExit(() => textFrom(process.env), en.start.failed);
 const credentials = orExit(() => credentialsFrom(process.env, process.argv[2] ?? "deepseek", text.settings), text.start.failed);
 const webSearchKey = webSearchKeyFrom(process.env);
 const screen = new Screen(process.stdout, text);
 mkdirSync(DATA_FOLDER, { recursive: true });
 const meter = new UsageMeter(`${DATA_FOLDER}/usage.db`, new Map(credentials.map(({ name, dailyTokens }) => [name, dailyTokens])));
-const model: SwitchModel = new SwitchModel(new Map(credentials.map((credential) => [credential.name, modelFor(credential)])), meter, text.keys,
+const isThinking = isSwitchedOn(process.env.DEEPSEEK_THINKING);
+const model: SwitchModel = new SwitchModel(new Map(credentials.map((credential) => [credential.name, modelFor(credential, { isThinking })])), meter, text.keys,
   (from, to, reason) => screen.showSwitch(displayName(from, model.names), displayName(to, model.names), reason));
 const workspace = new Workspace(WORKSPACE_FOLDER, ".");
 const memory = new MemoryFile(MEMORY_PATH);
@@ -79,6 +83,7 @@ const harness = new Harness({
   hooks: resultNotes(text.notes, (note) => screen.noteResult(note)),
   store,
   context: notes.context,
+  summary: SUMMARY,
   sinks: [log, (event) => screen.showEvent(event)],
   limits: { maxToolChars: 60_000 },
   system: text.systemPrompt(new Date()),
@@ -119,8 +124,12 @@ async function answerQuestion(question: string, previous: string | undefined): P
       stopWatching();
     }
   };
+  const { images, names, refused } = attachedImages(question, [workspace.root, "."]);
+  if (names.length) screen.line(paint.quiet(`  · ${text.run.attached(printableLine(names.join(", ")))}`));
+  if (refused.length) screen.line(paint.warning(`  ! ${text.run.notAttached(printableLine(refused.join(", ")))}`));
+  const asked = { text: question, images };
   screen.startRun();
-  let result = await watched(() => previous ? harness.send(previous, question, options) : harness.run(question, options));
+  let result = await watched(() => previous ? harness.send(previous, asked, options) : harness.run(asked, options));
   while (result.approval) {
     const { sessionId, approval } = result;
     const isAccepted = await isApproved(approval);

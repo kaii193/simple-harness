@@ -23,6 +23,7 @@ export interface ModelRequest {
 
 export interface Reply {
   text: string;
+  reasoning?: string;
   toolCalls: ModelCall[];
   tokens: number;
   split?: TokenSplit;
@@ -176,14 +177,20 @@ function toWire(message: Message): unknown {
   if (message.role === "tool") {
     return { role: "tool", tool_call_id: message.toolCallId, content: message.content };
   }
-  if (message.role === "assistant" && message.toolCalls.length) {
+  if (message.role === "assistant") {
+    const { content, reasoning, toolCalls } = message;
     return {
       role: "assistant",
-      content: message.content || null,
-      tool_calls: message.toolCalls.map((call) => ({
+      content: toolCalls.length ? content || null : content,
+      ...(reasoning && { reasoning_content: reasoning }),
+      ...(toolCalls.length && { tool_calls: toolCalls.map((call) => ({
         id: call.id, type: "function", function: { name: call.name, arguments: JSON.stringify(call.arguments) },
-      })),
+      })) }),
     };
+  }
+  if (message.role === "user" && message.images?.length) {
+    const images = message.images.map(({ mediaType, data }) => ({ type: "image_url", image_url: { url: `data:${mediaType};base64,${data}` } }));
+    return { role: "user", content: [...images, { type: "text", text: message.content }] };
   }
   return { role: message.role, content: message.content };
 }
@@ -205,6 +212,7 @@ function readWhole(body: any): Reply {
   const message = body.choices[0].message;
   return {
     text: message.content ?? "",
+    ...(message.reasoning_content && { reasoning: message.reasoning_content }),
     toolCalls: (message.tool_calls ?? []).map(fromWire),
     tokens: body.usage?.total_tokens ?? 0,
     ...splitOf(body.usage),
@@ -215,7 +223,7 @@ function readWhole(body: any): Reply {
 async function readStream(response: Response, onText: (text: string) => void, heard: () => void): Promise<Reply> {
   if (!response.body) throw new ModelError("the model endpoint sent no stream");
   const calls: WireCall[] = [];
-  let text = "", tokens = 0, finished = false, rest = "";
+  let text = "", reasoning = "", tokens = 0, finished = false, rest = "";
   let usage: unknown, finish: unknown;
 
   const take = (line: string) => {
@@ -234,6 +242,7 @@ async function readStream(response: Response, onText: (text: string) => void, he
       finished = true;
       finish = choice.finish_reason;
     }
+    reasoning += choice?.delta?.reasoning_content ?? "";
     if (choice?.delta?.content) {
       text += choice.delta.content;
       onText(choice.delta.content);
@@ -253,7 +262,7 @@ async function readStream(response: Response, onText: (text: string) => void, he
   }
   take(rest);
   if (!finished) throw new ModelError("the model stream was cut off");
-  return { text, toolCalls: calls.filter(Boolean).map(fromWire), tokens, ...splitOf(usage), ...endingOf(finish) };
+  return { text, ...(reasoning && { reasoning }), toolCalls: calls.filter(Boolean).map(fromWire), tokens, ...splitOf(usage), ...endingOf(finish) };
 }
 
 type Step = string | [name: string, args: Args][] | ((request: ModelRequest) => Reply | Promise<Reply>);

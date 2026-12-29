@@ -125,6 +125,7 @@ App không tự trừ credit, chỉ đếm token. Lỗi mạng hoặc lỗi serv
 | `harness.ts` | Vòng lặp: `run`, `resume`, `send`, `answer`; giữ khoá phiên; `hooks` chạy trước và sau mỗi tool |
 | `model.ts` | Interface `Model`, bản chat completions (retry, stream), bản kịch bản để test |
 | `tools.ts`, `schema.ts` | Khai báo tool, kiểm tham số lúc chạy |
+| `summary.ts` | Tóm tắt phần cũ của cuộc chat dài; bản gốc vẫn giữ trong store |
 | `policy.ts` | Cho chạy, hỏi người, hay từ chối |
 | `store.ts` | Checkpoint, phê duyệt và khoá phiên (SQLite) |
 | `context.ts` | Chọn phần lịch sử model được thấy |
@@ -147,6 +148,7 @@ App không tự trừ credit, chỉ đếm token. Lỗi mạng hoặc lỗi serv
 | `memory/`, `tools/memory.ts` | Trí nhớ lâu dài trong `MEMORY.md`; ghi hoặc xoá luôn phải hỏi, kể cả khi bật tự đồng ý |
 | `workspace/` | Thư mục AI được dùng và cách đổi; mỗi lần mở app quay về `workspace/` |
 | `memory/learner.ts` | Tự rút ghi chú từ câu người dùng gõ, sau 30 giây không hỏi hoặc khi mở app; tắt bằng `AUTO_MEMORY=off` |
+| `workspace/attached-images.ts` | Gửi kèm ảnh khi câu hỏi có tên file ảnh |
 | `workspace/undo-log.ts` | Giữ bản cũ của 50 lần sửa file gần nhất trong `data/undo/` |
 | `memory/remembered-notes.ts` | Đưa ghi chú vào prompt; ghi chú đổi giữa chừng thì nối ở cuối để không mất cache |
 | `tools/files.ts` | Liệt kê, đọc, ghi, sửa file trong thư mục đó |

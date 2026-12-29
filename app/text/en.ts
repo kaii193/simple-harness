@@ -55,6 +55,9 @@ export const en = {
     failed: "failed",
     notRun: "not run",
     uncertain: "may or may not have finished",
+    summarized: "This chat is long, so the AI now works from a summary of the older part",
+    attached: (names: string) => `Attached ${names}`,
+    notAttached: (names: string) => `Not attached: ${names} (up to 5 images, 5 MB each: PNG, JPEG, GIF or WebP)`,
     stopped: {
       budget: "Stopped, this question used its whole budget",
       stuck: "Stopped, the same action kept failing",

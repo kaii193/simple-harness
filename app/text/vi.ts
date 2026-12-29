@@ -46,6 +46,9 @@ export const vi: Text = {
     failed: "không thành công",
     notRun: "không thực hiện",
     uncertain: "không rõ đã xong chưa",
+    summarized: "Cuộc trò chuyện đã dài, từ giờ AI dùng bản tóm tắt cho phần cũ",
+    attached: (names) => `Đã gửi kèm ${names}`,
+    notAttached: (names) => `Không gửi kèm: ${names} (tối đa 5 ảnh, mỗi ảnh 5 MB, loại PNG, JPEG, GIF hoặc WebP)`,
     stopped: {
       budget: "Dừng vì đã dùng hết ngân sách của câu hỏi này",
       stuck: "Dừng vì một thao tác lỗi lặp lại nhiều lần",

@@ -36,9 +36,17 @@ export interface ToolCall extends ModelCall {
 
 export type CutReason = "length" | "filter";
 
+export interface Image {
+  mediaType: string;
+  data: string;
+}
+
+export type UserInput = string | { text: string; images?: Image[] };
+
 export type Message =
-  | { role: "system" | "user"; content: string }
-  | { role: "assistant"; content: string; toolCalls: ToolCall[]; cutShort?: CutReason }
+  | { role: "system"; content: string }
+  | { role: "user"; content: string; images?: Image[] }
+  | { role: "assistant"; content: string; reasoning?: string; toolCalls: ToolCall[]; cutShort?: CutReason }
   | { role: "tool"; toolCallId: string; name: string; content: string };
 
 export interface TokenSplit {
@@ -70,6 +78,8 @@ export interface Session {
   actor: string;
   status: Status;
   messages: Message[];
+  summary?: { text: string; until: number };
+  hasSummaryFailed?: boolean;
   pending: ToolCall[];
   /** The call whose side effect may already have happened. */
   startedCall: string | null;

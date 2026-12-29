@@ -128,6 +128,10 @@ export class Screen {
       this.#endAnswer();
       this.#runTokens += Number(data.tokens) || 0;
     }
+    if (kind === "history_summarized") {
+      this.line(paint.quiet(`  · ${this.#text.run.summarized}`));
+      this.startThinking();
+    }
     if (kind === "tool_started") this.#toolStarted(data);
     if (kind === "tool_finished") this.#toolFinished(data);
   }
