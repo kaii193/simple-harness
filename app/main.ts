@@ -10,6 +10,7 @@ import { displayName } from "./models/display-name.ts";
 import { modelFor } from "./models/provider-model.ts";
 import { SwitchModel } from "./models/switch-model.ts";
 import { UsageMeter } from "./quota/usage-meter.ts";
+import { SandboxChoice } from "./sandbox/choice.ts";
 import { en } from "./text/en.ts";
 import { textFrom } from "./text/language.ts";
 import { fileHelper } from "./tools/file-helper.ts";
@@ -71,13 +72,13 @@ const store = new SqliteStore(`${DATA_FOLDER}/live.db`);
 const earlierChats = () => pastChats(store, LOG_PATH, ACTOR);
 const log = jsonlSink(LOG_PATH);
 const inWorkspace = fileTools(workspace, undo, text);
-const sandboxImage = process.env.SANDBOX_IMAGE?.trim();
+const sandbox = new SandboxChoice(`${DATA_FOLDER}/sandbox.json`);
 const fromServers = await mcpTools(MCP_PATH, text);
-const tools = [
+const allTools = () => [
   ...historyTools(earlierChats, text),
   ...orderTools(text), ...inWorkspace, fileHelper(model, inWorkspace, [log]), ...memoryTools(memory, learned, text),
   ...(webSearchKey ? webTools(webSearchKey, text) : []),
-  ...(sandboxImage ? sandboxTools(workspace, sandboxImage, text) : []),
+  ...(sandbox.isOn ? sandboxTools(workspace, text) : []),
   ...fromServers.tools,
 ];
 const learner = new Learner({
@@ -86,9 +87,9 @@ const learner = new Learner({
 const isLearningOn = process.env.AUTO_MEMORY?.trim().toLowerCase() !== "off";
 const lessons: string[] = [];
 let learnTimer: NodeJS.Timeout | undefined;
-const harness = new Harness({
+const newHarness = () => new Harness({
   model,
-  tools,
+  tools: allTools(),
   hooks: resultNotes(text.notes, (note) => screen.noteResult(note)),
   store,
   context: notes.context,
@@ -97,6 +98,7 @@ const harness = new Harness({
   limits: { maxToolChars: 60_000 },
   system: text.systemPrompt(new Date()),
 });
+let harness = newHarness();
 const context: CommandContext = { model, credentials, memories: [memory, learned], undo, hasWebSearch: webSearchKey !== null, text, confirmation: { isAuto: false } };
 const { confirmation } = context;
 const isInteractive = process.stdin.isTTY && process.stdout.isTTY;
@@ -220,6 +222,17 @@ async function usedWorkspace(): Promise<string | undefined> {
   return chosen === null ? undefined : folders[chosen];
 }
 
+async function chooseSandbox(): Promise<void> {
+  const { commands } = text;
+  screen.line(`  ${paint.strong(commands.pickSandbox)}`);
+  screen.line(paint.quiet(`  ${commands.aboutSandbox}`));
+  const chosen = await input.pick([commands.sandboxYes, commands.sandboxNo], sandbox.isOn ? 0 : 1);
+  if (chosen === null) return;
+  sandbox.make(chosen === 0);
+  harness = newHarness();
+  screen.line(`  ${paint.good("√")} ${sandbox.isOn ? commands.sandboxOn : commands.sandboxOff}`);
+}
+
 function welcome(): void {
   screen.line();
   screen.welcome();
@@ -257,6 +270,10 @@ for (;;) {
   }
   if (question === "/model") {
     await chooseModel();
+    continue;
+  }
+  if (question === "/sandbox") {
+    await chooseSandbox();
     continue;
   }
   if (WORKSPACE_COMMAND.test(question)) {

@@ -23,7 +23,7 @@ export interface CommandContext {
 
 export function commandRows({ commands }: Text): CommandRow[] {
   return [
-    ["/model", commands.model], ["/workspace", commands.workspace], ["/memory", commands.memory],
+    ["/model", commands.model], ["/workspace", commands.workspace], ["/sandbox", commands.sandbox], ["/memory", commands.memory],
     ["/undo", commands.undo], ["/resume", commands.resume], ["/clear", commands.clear], ["/auto", commands.auto],
     ["/status", commands.status], ["/credit", commands.credit], ["/help", commands.help], ["/exit", commands.exit],
   ];
