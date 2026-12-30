@@ -6,8 +6,6 @@ import { printableLine } from "./printable.ts";
 const MAX_NOTE_CHARS = 500;
 const note = { type: "string", minLength: 1, maxLength: MAX_NOTE_CHARS } as const;
 
-export const ALWAYS_ASK: ReadonlySet<string> = new Set(["remember", "forget"]);
-
 export function memoryTools(memory: MemoryFile, learned: MemoryFile, { approvals: text }: Text): Tool[] {
   return [
     defineTool({

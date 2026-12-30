@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type EvalCase, evaluate, Harness, type Model, type Score } from "../src/index.ts";
+import { ALWAYS_ASK } from "../app/approval/approval-mode.ts";
 import { credentialsFrom } from "../app/auth/credentials.ts";
 import { MemoryFile } from "../app/memory/memory-file.ts";
 import { RememberedNotes } from "../app/memory/remembered-notes.ts";
@@ -9,7 +10,7 @@ import { modelFor } from "../app/models/provider-model.ts";
 import { UsageMeter } from "../app/quota/usage-meter.ts";
 import { en } from "../app/text/en.ts";
 import { fileTools } from "../app/tools/files.ts";
-import { ALWAYS_ASK, memoryTools } from "../app/tools/memory.ts";
+import { memoryTools } from "../app/tools/memory.ts";
 import { orderTools } from "../app/tools/orders.ts";
 import { webTools } from "../app/tools/web.ts";
 import { UndoLog } from "../app/workspace/undo-log.ts";

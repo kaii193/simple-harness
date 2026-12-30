@@ -14,7 +14,7 @@ export interface RunKeys {
 
 export interface UserInput {
   ask(options: AskOptions): Promise<string | null>;
-  approve(always: string): Promise<Approval>;
+  approve(always: string | null): Promise<Approval>;
   pick(rows: readonly string[], start?: number): Promise<number | null>;
   watchRun(keys: RunKeys): () => void;
   close(): void;

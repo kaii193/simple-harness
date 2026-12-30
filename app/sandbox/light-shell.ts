@@ -7,9 +7,14 @@ const HERE = fileURLToPath(new URL(".", import.meta.url));
 const CHILD = fileURLToPath(new URL("./light-shell-child.ts", import.meta.url));
 const PACKAGES = fileURLToPath(new URL("../../node_modules/", import.meta.url));
 
-export async function runInLightShell(files: string, commandFile: string, signal: AbortSignal): Promise<Finished | null> {
+export interface Online {
+  origins: readonly string[];
+  methods: readonly string[];
+}
+
+export async function runInLightShell(files: string, commandFile: string, signal: AbortSignal, online?: Online): Promise<Finished | null> {
   const readable = [HERE, PACKAGES, files, commandFile].map((path) => `--allow-fs-read=${path}`);
   const result = await runProgram(process.execPath,
-    ["--permission", "--allow-worker", ...readable, `--max-old-space-size=${MAX_MEMORY_MB}`, "--no-warnings", CHILD, files, commandFile], signal);
+    ["--permission", "--allow-worker", ...readable, `--max-old-space-size=${MAX_MEMORY_MB}`, "--no-warnings", CHILD, files, commandFile, ...(online ? [JSON.stringify(online)] : [])], signal);
   return result?.exitCode === CANNOT_START ? null : result;
 }
