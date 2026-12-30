@@ -12,7 +12,7 @@ export function memoryTools(memory: MemoryFile, learned: MemoryFile, { approvals
       name: "remember",
       description: "Save one short note that every later chat will see. Only when the user asks for it. Never passwords or keys.",
       parameters: object({ note }, ["note"]),
-      risk: Risk.Sensitive,
+      risk: Risk.Irreversible,
       summary: (args) => text.remember(oneLine(args.note)),
       run(args) {
         const saved = oneLine(args.note);
@@ -25,7 +25,7 @@ export function memoryTools(memory: MemoryFile, learned: MemoryFile, { approvals
       name: "forget",
       description: "Delete one saved note. Give its exact text from the memory, without the dash.",
       parameters: object({ note }, ["note"]),
-      risk: Risk.Sensitive,
+      risk: Risk.Irreversible,
       summary: (args) => text.forget(oneLine(args.note)),
       run(args) {
         const deleted = oneLine(args.note);

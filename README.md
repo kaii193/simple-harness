@@ -137,7 +137,12 @@ App không tự trừ credit, chỉ đếm token. Lỗi mạng hoặc lỗi serv
 
 | Ứng dụng `app/` | Việc |
 |---|---|
-| `main.ts` | Cửa sổ chat, nối các phần lại |
+| `main.ts` | Chỉ khởi động: đọc cấu hình, tạo cửa sổ chat rồi chạy |
+| `settings.ts` | Đọc cấu hình từ `.env`, giữ tên AI mặc định |
+| `create-chat-window.ts` | Nơi duy nhất nối các phần lại: AI, tool, quyền, trí nhớ, màn hình |
+| `chat/chat-window.ts` | Vòng lặp chat và bảng các lệnh `/` điều khiển cửa sổ |
+| `chat/conversation.ts` | Cuộc chat đang mở: hỏi, dừng giữa chừng, `/resume`, `/clear` |
+| `chat/menus.ts` | Các menu chọn AI, thư mục, mức tự đồng ý, sandbox |
 | `commands.ts` | `/model` (chọn AI), `/workspace` (đổi thư mục AI được dùng), `/sandbox` (bật hoặc tắt chạy lệnh), `/status`, `/credit`, `/auto` (chọn mức tự đồng ý), `/clear`, `/undo` (hoàn tác lần sửa file gần nhất), `/resume`, `/memory`, `/help` |
 | `ui/` | Ô nhập, menu, phím tắt, màu và dòng đang nghĩ trong terminal |
 | `text/name.ts` | Tên của app, đổi ở đây là đổi mọi nơi |
@@ -148,10 +153,11 @@ App không tự trừ credit, chỉ đếm token. Lỗi mạng hoặc lỗi serv
 | `models/switch-model.ts` | Chuyển sang key khác |
 | `history/` | Danh sách cuộc trò chuyện cũ cho `/resume` |
 | `tools/history.ts` | Cho AI xem tóm lược các cuộc trò chuyện gần đây khi bạn hỏi về lần trước |
-| `approval/approval-mode.ts` | Ba mức: hỏi hết, tự đồng ý việc đơn giản (sửa file, lệnh sandbox; nhớ qua lần mở sau), tự đồng ý mọi việc (chỉ đến khi thoát) |
+| `approval/approver.ts` | Hỏi bạn có đồng ý không, hoặc tự đồng ý theo mức đang chọn |
+| `approval/approval-mode.ts` | Ba mức: hỏi hết, tự đồng ý việc đơn giản (sửa file, lệnh sandbox; nhớ qua lần mở sau), tự đồng ý mọi việc (chỉ đến khi thoát). Dựa vào `risk` của tool: `Personal` là việc đơn giản, `Sensitive` là mức mọi việc, `Irreversible` luôn hỏi |
 | `memory/`, `tools/memory.ts` | Trí nhớ lâu dài trong `MEMORY.md`; ghi hoặc xoá luôn phải hỏi, kể cả khi bật tự đồng ý |
 | `workspace/` | Thư mục AI được dùng và cách đổi; mỗi lần mở app quay về `workspace/` |
-| `memory/learner.ts` | Tự rút ghi chú từ câu người dùng gõ, sau 30 giây không hỏi hoặc khi mở app; tắt bằng `AUTO_MEMORY=off` |
+| `memory/learner.ts`, `memory/background-learner.ts` | Tự rút ghi chú từ câu người dùng gõ, sau 30 giây không hỏi hoặc khi mở app; tắt bằng `AUTO_MEMORY=off` |
 | `workspace/attached-images.ts` | Gửi kèm ảnh khi câu hỏi có tên file ảnh |
 | `workspace/undo-log.ts` | Giữ bản cũ của 50 lần sửa file gần nhất trong `data/undo/` |
 | `memory/remembered-notes.ts` | Đưa ghi chú vào prompt; ghi chú đổi giữa chừng thì nối ở cuối để không mất cache |

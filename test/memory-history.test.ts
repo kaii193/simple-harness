@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { Harness, jsonlSink, ScriptedModel, SqliteStore } from "../src/index.ts";
+import { askAboutRisks } from "../app/approval/approval-mode.ts";
 import { pastChats } from "../app/history/chats.ts";
 import { MAX_MEMORY_CHARS, MemoryFile } from "../app/memory/memory-file.ts";
 import { RememberedNotes } from "../app/memory/remembered-notes.ts";
@@ -22,7 +23,7 @@ function folder(t: TestContext): string {
 test("a note is saved only after a yes and reaches the next chat", async (t) => {
   const memory = new MemoryFile(join(folder(t), "MEMORY.md"));
   const learned = new MemoryFile(`${memory.path}.learned`);
-  const harness = (model: ScriptedModel) => new Harness({
+  const harness = (model: ScriptedModel) => new Harness({ policy: askAboutRisks,
     model, tools: memoryTools(memory, learned, en), context: new RememberedNotes(memory, learned).context, system: "S",
   });
   const askThenAnswer = () => new ScriptedModel([[["remember", { note: " likes\n short   answers " }]], "ok"]);

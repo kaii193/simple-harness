@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Harness, ScriptedModel } from "../src/index.ts";
+import { askAboutRisks } from "../app/approval/approval-mode.ts";
 import { runInLightShell } from "../app/sandbox/light-shell.ts";
 import { runInLinux } from "../app/sandbox/linux-shell.ts";
 import { runOnComputer } from "../app/sandbox/real-program.ts";
@@ -30,7 +31,7 @@ async function run(root: string, command: string, shells?: Partial<Shells>) {
 
 async function use(tool: string, args: Record<string, unknown>, root: string, shells: Partial<Shells> = {}) {
   const model = new ScriptedModel([[[tool, args]], "end"]);
-  const harness = new Harness({ model, tools: sandboxTools(new Workspace(root, "."), en, { light, linux: runInLinux, computer: runOnComputer, ...shells }) });
+  const harness = new Harness({ model, policy: askAboutRisks, tools: sandboxTools(new Workspace(root, "."), en, { light, linux: runInLinux, computer: runOnComputer, ...shells }) });
   const asked = await harness.run("go", { actor: "me" });
   assert.match(asked.approval!.summary, tool === "run_program" ? /THIS COMPUTER/ : /in the sandbox/i);
   await harness.answer(asked.sessionId, asked.approval!.id, true, { actor: "me" });

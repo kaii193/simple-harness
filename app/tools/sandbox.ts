@@ -38,7 +38,7 @@ export function sandboxTools(workspace: Workspace, { approvals: text }: Text, sh
         + "Changes to files are thrown away after each command: use write_file or edit_file to keep one. "
         + "Prefer this tool. For the internet use run_online_command; for git, npm and other installed programs use run_program.",
       parameters: object({ command }, ["command"]),
-      risk: Risk.Sensitive,
+      risk: Risk.Personal,
       idempotent: true,
       timeoutMs: TOOL_TIMEOUT_MS,
       summary: (args) => text.runCommand(printable(args.command)),
@@ -56,7 +56,7 @@ export function sandboxTools(workspace: Workspace, { approvals: text }: Text, sh
         sites: { type: "array", maxItems: 5, items: { type: "string", minLength: 1, maxLength: 300, description: "Such as https://api.example.com or http://localhost:3000" } },
         methods: { type: "array", maxItems: METHODS.length, items: { type: "string", enum: METHODS } },
       }, ["command", "sites", "methods"]),
-      risk: Risk.Sensitive,
+      risk: Risk.Irreversible,
       idempotent: false,
       timeoutMs: TOOL_TIMEOUT_MS,
       summary: (args) => text.runOnline(args.sites.map((site) => originOf(site) ?? text.badSite(printableLine(site))), args.methods, printable(args.command)),
@@ -72,7 +72,7 @@ export function sandboxTools(workspace: Workspace, { approvals: text }: Text, sh
       description: `Run a command with the programs installed on the user's computer (${SYSTEM}), in the real workspace folder, such as git, npm, node or python with packages. `
         + "It is not a sandbox and its changes stay. One line only. No questions can be answered while it runs, and it stops after 5 minutes, so do not start servers with it. Use it only when run_command cannot do the job.",
       parameters: object({ command }, ["command"]),
-      risk: Risk.Sensitive,
+      risk: Risk.Irreversible,
       idempotent: false,
       timeoutMs: PROGRAM_TIMEOUT_MS,
       summary: (args) => text.runProgram(workspace.root, printable(args.command)),

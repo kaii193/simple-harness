@@ -33,7 +33,7 @@ export function fileTools(workspace: Workspace, undo: UndoLog, { approvals: text
       name: "write_file",
       description: "Create a text file in the workspace, or replace its whole content. To change part of a file, use edit_file.",
       parameters: object({ path, content: { type: "string", maxLength: MAX_FILE_CHARS } }, ["path", "content"]),
-      risk: Risk.Sensitive,
+      risk: Risk.Personal,
       summary: (args) => describeWrite(workspace.root, args.path, args.content, text),
       run(args) {
         const target = locate(workspace.root, args.path);
@@ -48,7 +48,7 @@ export function fileTools(workspace: Workspace, undo: UndoLog, { approvals: text
       parameters: object({
         path, old_text: { type: "string", minLength: 1, maxLength: MAX_FILE_CHARS }, new_text: { type: "string", maxLength: MAX_FILE_CHARS },
       }, ["path", "old_text", "new_text"]),
-      risk: (args) => isPossible(() => edited(workspace.root, args)) ? Risk.Sensitive : Risk.Read,
+      risk: (args) => isPossible(() => edited(workspace.root, args)) ? Risk.Personal : Risk.Read,
       summary: (args) => describeEdit(workspace.root, args, text),
       run(args) {
         const { target, before, after } = edited(workspace.root, args);

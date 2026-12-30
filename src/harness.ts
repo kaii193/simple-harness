@@ -496,8 +496,13 @@ export class Harness {
     return {
       sessionId: session.id, status: session.status, text: last?.content ?? "", receipts: [...session.receipts],
       usage: { ...session.usage }, totalTokens: session.totalTokens, error: session.error,
-      approval: found && { id: found.id, tool: found.tool, summary: found.summary, expiresAt: found.expiresAt },
+      approval: found && call ? { id: found.id, tool: found.tool, risk: this.#riskOf(call), summary: found.summary, expiresAt: found.expiresAt } : null,
     };
+  }
+
+  #riskOf(call: ToolCall): Risk {
+    const tool = this.#tools.resolve(call);
+    return typeof tool === "string" ? Risk.Irreversible : riskOf(tool, call.arguments);
   }
 
   async #emit(session: Session, kind: string, data: Record<string, unknown> = {}): Promise<void> {

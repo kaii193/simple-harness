@@ -96,6 +96,7 @@ export interface Session {
 export interface PendingApproval {
   id: string;
   tool: string;
+  risk: Risk;
   summary: string;
   expiresAt: number;
 }
