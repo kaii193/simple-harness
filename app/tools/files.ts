@@ -21,12 +21,14 @@ export function fileTools(workspace: Workspace, undo: UndoLog, { approvals: text
       name: "list_files",
       description: "List every file in the workspace.",
       parameters: object({}),
+      risk: Risk.Read,
       run: () => listFiles(workspace.root),
     }),
     defineTool({
       name: "read_file",
       description: "Read one text file in the workspace.",
       parameters: object({ path }, ["path"]),
+      risk: Risk.Read,
       run: (args) => readText(locate(workspace.root, args.path)),
     }),
     defineTool({

@@ -35,8 +35,8 @@ export interface ToolSpec {
 
 export interface Tool<A = any> extends ToolSpec {
   run(args: A, context: ToolContext): unknown;
-  /** Default: Read. May depend on the arguments. */
-  risk?: Risk | ((args: A) => Risk);
+  /** May depend on the arguments. */
+  risk: Risk | ((args: A) => Risk);
   /** True only when repeating the call with the same idempotencyKey is harmless. */
   idempotent?: boolean;
   /** Keep a receipt even for a read. Writes always leave one. */
@@ -54,10 +54,15 @@ export function defineTool<const P extends ObjectSchema>(tool: Omit<Tool<Infer<P
 
 export function riskOf(tool: Tool, args: Args): Risk {
   try {
-    return typeof tool.risk === "function" ? tool.risk(args) : (tool.risk ?? Risk.Read);
+    const risk = typeof tool.risk === "function" ? tool.risk(args) : tool.risk;
+    return isRisk(risk) ? risk : Risk.Irreversible;
   } catch {
     return Risk.Irreversible;
   }
+}
+
+function isRisk(value: unknown): value is Risk {
+  return Object.values(Risk).some((risk) => risk === value);
 }
 
 export class ToolRegistry {
@@ -66,6 +71,7 @@ export class ToolRegistry {
   constructor(tools: Iterable<Tool>) {
     for (const tool of tools) {
       if (this.#tools.has(tool.name)) throw new Error(`duplicate tool: ${tool.name}`);
+      if (typeof tool.risk !== "function" && !isRisk(tool.risk)) throw new Error(`tool ${tool.name} needs a risk: a Risk level or a function that returns one`);
       this.#tools.set(tool.name, tool);
     }
   }

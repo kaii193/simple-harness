@@ -288,7 +288,7 @@ export class Harness {
     const { pending, startedCall } = session;
     const isPlainRead = (call: ToolCall) => {
       const tool = this.#tools.resolve(call);
-      return typeof tool !== "string" && (tool.risk ?? Risk.Read) === Risk.Read && call.id !== startedCall;
+      return typeof tool !== "string" && tool.risk === Risk.Read && call.id !== startedCall;
     };
     const end = pending.findIndex((call) => !isPlainRead(call));
     return pending.slice(0, end < 0 ? pending.length : end).slice(0, this.limits.maxParallelReads);

@@ -28,7 +28,7 @@ const cancel = defineTool({
   name: "cancel_order",
   description: "Cancel an open order.",
   parameters: object({ id: { type: "string" } }, ["id"]),   // kiểu của args suy ra từ đây
-  risk: Risk.Sensitive,                                     // phải có người duyệt
+  risk: Risk.Sensitive,                                     // bắt buộc ghi; mức này phải có người duyệt
   summary: ({ id }) => `Huỷ đơn ${id}?`,
   run: ({ id }, context) => api.cancel(id, context.secrets.token, context.idempotencyKey),
 });
