@@ -34,3 +34,35 @@ test("helpers stop when the budget of the whole question is used up", async () =
   assert.equal(result.status, "budget");
   assert.equal(child.requests.length, 4);
 });
+
+const checkedHelper = (child: ScriptedModel) => subagentTool({
+  name: "helper", description: "Helps.", model: child, tools: [], system: "You help.",
+  verifier: ({ messages }) => messages.at(-1)?.content === "42" ? { ok: true } : { ok: false, feedback: "the answer must be 42" },
+});
+
+async function parentOf(child: ScriptedModel, tool = checkedHelper(child)): Promise<ScriptedModel> {
+  const parent = new ScriptedModel([[["helper", { task: "count" }]], "done"]);
+  await new Harness({ model: parent, tools: [tool] }).run("go", me);
+  return parent;
+}
+
+test("a helper whose answer fails its check tries again before it reports", async () => {
+  const child = new ScriptedModel(["41", "42"]);
+  const parent = await parentOf(child);
+  assert.deepEqual(lastResult(parent).result, { answer: "42", complete: true });
+  assert.match(child.requests[1]!.messages.at(-1)!.content, /the answer must be 42/);
+});
+
+test("a helper that never passes its check says so and why", async () => {
+  const child = new ScriptedModel(Array.from({ length: 10 }, () => "41"));
+  const parent = await parentOf(child);
+  assert.deepEqual(lastResult(parent).result, { answer: "41", complete: false, problem: "the answer must be 42" });
+});
+
+test("a helper whose check breaks is not reported as complete", async () => {
+  const child = new ScriptedModel(Array.from({ length: 10 }, () => "42"));
+  const broken = subagentTool({ name: "helper", description: "Helps.", model: child, tools: [], verifier: () => { throw new Error("no test runner"); } });
+  const { result } = lastResult(await parentOf(child, broken));
+  assert.equal(result.complete, false);
+  assert.match(result.problem, /the check itself failed/);
+});

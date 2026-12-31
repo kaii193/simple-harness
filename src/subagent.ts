@@ -6,7 +6,7 @@ import { SqliteStore } from "./store.ts";
 import { defineTool, type Tool, type ToolContext, ToolError } from "./tools.ts";
 import { Risk } from "./types.ts";
 
-export interface SubagentOptions extends Pick<HarnessOptions, "model" | "system" | "policy" | "sinks" | "context"> {
+export interface SubagentOptions extends Pick<HarnessOptions, "model" | "system" | "policy" | "verifier" | "sinks" | "context"> {
   name: string;
   description: string;
   tools: Iterable<Tool>;
@@ -34,7 +34,8 @@ export function subagentTool({ name, description, model, policy, limits, ...opti
         const { actor, secrets, signal } = context;
         const { status, text, error } = await harness.run(task, { actor, secrets, signal, onText: () => {} });
         if (!text) throw new ToolError(`the helper gave no answer: ${error ?? status}`);
-        return { answer: text, complete: status === "done" };
+        if (status === "done") return { answer: text, complete: true };
+        return { answer: text, complete: false, problem: error ?? status };
       } finally {
         store.close();
       }
