@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type EvalCase, evaluate, Harness, type Model, type Score } from "../src/index.ts";
-import { ALWAYS_ASK } from "../app/approval/approval-mode.ts";
+import { type EvalCase, evaluate, Harness, type Model, Risk, type Score } from "../src/index.ts";
+import { askAboutRisks } from "../app/approval/approval-mode.ts";
 import { credentialsFrom } from "../app/auth/credentials.ts";
 import { MemoryFile } from "../app/memory/memory-file.ts";
 import { RememberedNotes } from "../app/memory/remembered-notes.ts";
@@ -64,8 +64,8 @@ function caseFor(task: Task, onNoResult: () => void): EvalCase {
       const harness = harnessIn(root, folder, webRequests);
       let result = await harness.run(task.question, ACTOR);
       while (result.approval) {
-        const { id, tool } = result.approval;
-        result = await harness.answer(result.sessionId, id, !ALWAYS_ASK.has(tool), ACTOR);
+        const { id, risk } = result.approval;
+        result = await harness.answer(result.sessionId, id, risk < Risk.Irreversible, ACTOR);
       }
       if (result.status === "error") throw new NoResult(result.error ?? "");
       const files = new Map(readdirSync(folder).sort().map((name) => [name, readFileSync(join(folder, name), "utf8")]));
@@ -104,6 +104,7 @@ function harnessIn(root: string, folder: string, webRequests: string[]): Harness
   }));
   return new Harness({
     model,
+    policy: askAboutRisks,
     tools: [
       ...orderTools(en), ...fileTools(new Workspace(folder, "."), new UndoLog(join(root, "undo")), en),
       ...memoryTools(memory, learned, en), ...recordedWeb,

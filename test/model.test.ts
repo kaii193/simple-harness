@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
-import { ChatCompletionsModel, type ChatCompletionsOptions, defineTool, Harness, type ModelError, object } from "../src/index.ts";
+import { ChatCompletionsModel, type ChatCompletionsOptions, defineTool, Harness, type ModelError, object, Risk } from "../src/index.ts";
 
 /** A local endpoint that plays fixed answers and keeps what it was sent. */
 async function endpoint(t: TestContext, answers: [status: number, body: string][], extra: Partial<ChatCompletionsOptions> = {}) {
@@ -33,7 +33,7 @@ const sse = (...chunks: unknown[]) => chunks.map((c) => `data: ${typeof c === "s
 const delta = (value: unknown, finish: string | null = null) => ({ choices: [{ delta: value, finish_reason: finish }] });
 
 const echo = defineTool({
-  name: "echo", description: "Echo.", parameters: object({ text: { type: "string" } }, ["text"]), run: (args) => args.text });
+  name: "echo", description: "Echo.", parameters: object({ text: { type: "string" } }, ["text"]), risk: Risk.Read, run: (args) => args.text });
 
 test("retries, sends the right format and reports broken arguments to the model", async (t) => {
   const { model, received } = await endpoint(t, [

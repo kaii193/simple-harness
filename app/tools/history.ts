@@ -1,4 +1,4 @@
-import { defineTool, object, type Tool } from "../../src/index.ts";
+import { defineTool, object, Risk, type Tool } from "../../src/index.ts";
 import type { PastChat } from "../history/chats.ts";
 import type { Text } from "../text/en.ts";
 
@@ -13,6 +13,7 @@ export function historyTools(load: () => Promise<PastChat[]>, { locale }: Text):
       name: "recent_chats",
       description: "What the user asked in earlier chats, newest first. Use it when they ask about last time or an earlier conversation.",
       parameters: object({}),
+      risk: Risk.Read,
       async run(_args, { sessionId }) {
         const chats = (await load()).filter((chat) => chat.sessionId !== sessionId).slice(0, MAX_CHATS);
         return {

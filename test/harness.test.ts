@@ -17,7 +17,7 @@ function act(seen: Seen, options: Partial<Tool> & { fails?: Error } = {}): Tool 
   const { fails, ...rest } = options;
   return {
     ...defineTool({
-      name: "act", description: "Do it.", parameters: object({ text: { type: "string" } }, ["text"]),
+      name: "act", description: "Do it.", parameters: object({ text: { type: "string" } }, ["text"]), risk: Risk.Read,
       run(args, context) {
         seen.push({ args, context });
         if (fails) throw fails;
@@ -257,7 +257,7 @@ test("secrets reach the tool but not the store, the log or the model", async (t)
   const store = new SqliteStore();
   let received: string | undefined;
   const login = defineTool({
-    name: "login", description: "", parameters: object({ password: { type: "string" } }),
+    name: "login", description: "", parameters: object({ password: { type: "string" } }), risk: Risk.Read,
     run: (_args, context) => { received = context.secrets.key; },
   });
   const { model, harness } = make([[["login", { password: "hunter2" }]], "ok"], {

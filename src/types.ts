@@ -89,6 +89,8 @@ export interface Session {
   callCount: number;
   verifyRounds: number;
   failing: { key: string; count: number } | null;
+  inboxRead?: number;
+  asking?: { approval: PendingApproval; accept?: boolean };
   error: string | null;
   version: number;
 }
@@ -96,6 +98,7 @@ export interface Session {
 export interface PendingApproval {
   id: string;
   tool: string;
+  risk: Risk;
   summary: string;
   expiresAt: number;
 }

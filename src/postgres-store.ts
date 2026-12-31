@@ -1,10 +1,13 @@
 import { type Approval, type ApprovalRequest, type ApprovalState, Conflict, digest, type Store } from "./store.ts";
-import type { Args, Message, Session } from "./types.ts";
+import { type Inbox, type InboxMessage, inboxMessageFrom, type NewInboxMessage } from "./inbox.ts";
+import { type NewTask, type Task, taskFrom, type TaskQueue } from "./tasks.ts";
+import type { Args, Message, PendingApproval, Session } from "./types.ts";
 
 export interface PostgresClient {
   query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
 }
 
+const UNIQUE_VIOLATION = "23505";
 const NOW_MS = "(extract(epoch FROM clock_timestamp()) * 1000)::bigint";
 const TABLES = `
   CREATE TABLE IF NOT EXISTS harness_sessions (
@@ -16,9 +19,17 @@ const TABLES = `
     id TEXT PRIMARY KEY, session_id TEXT NOT NULL, actor TEXT NOT NULL, tool TEXT NOT NULL,
     digest TEXT NOT NULL, summary TEXT NOT NULL, state TEXT NOT NULL, expires_at BIGINT NOT NULL);
   CREATE TABLE IF NOT EXISTS harness_leases (
-    session_id TEXT PRIMARY KEY, owner TEXT NOT NULL, expires_at BIGINT NOT NULL);`;
+    session_id TEXT PRIMARY KEY, owner TEXT NOT NULL, expires_at BIGINT NOT NULL);
+  CREATE TABLE IF NOT EXISTS harness_tasks (
+    position BIGSERIAL PRIMARY KEY, id TEXT NOT NULL UNIQUE, session_id TEXT NOT NULL, actor TEXT NOT NULL, goal TEXT NOT NULL,
+    writes BOOLEAN NOT NULL, state TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0,
+    owner TEXT, expires_at BIGINT NOT NULL DEFAULT 0, approval_id TEXT, approval TEXT, accepted BOOLEAN);
+  CREATE UNIQUE INDEX IF NOT EXISTS harness_tasks_one_writer ON harness_tasks (writes) WHERE writes AND state IN ('running', 'waiting');
+  CREATE TABLE IF NOT EXISTS harness_inbox (
+    id TEXT PRIMARY KEY, session_id TEXT NOT NULL, position INTEGER NOT NULL, sender TEXT NOT NULL, kind TEXT NOT NULL,
+    body TEXT NOT NULL, UNIQUE (session_id, position));`;
 
-export class PostgresStore implements Store {
+export class PostgresStore implements Store, TaskQueue, Inbox {
   readonly #client: PostgresClient;
 
   constructor(client: PostgresClient) {
@@ -99,6 +110,83 @@ export class PostgresStore implements Store {
     await this.#rows("DELETE FROM harness_leases WHERE session_id = $1 AND owner = $2", sessionId, owner);
   }
 
+  async addTask({ id, sessionId, actor, goal, writes }: NewTask): Promise<void> {
+    await this.#rows(
+      "INSERT INTO harness_tasks (id, session_id, actor, goal, writes) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+      id, sessionId, actor, withoutNulls(goal), writes);
+  }
+
+  async claimTask(owner: string, ttlMs: number): Promise<Task | null> {
+    try {
+      const [row] = await this.#rows(
+        `UPDATE harness_tasks SET attempts = attempts + (state = 'running')::int, state = 'running', owner = $1, expires_at = ${NOW_MS} + $2::bigint
+         WHERE id = (
+           SELECT id FROM harness_tasks AS next
+           WHERE (state = 'queued' OR (state IN ('running', 'waiting') AND expires_at <= ${NOW_MS}))
+             AND (NOT writes OR NOT EXISTS (
+               SELECT 1 FROM harness_tasks AS other WHERE other.writes AND other.id <> next.id AND other.state IN ('running', 'waiting')))
+           ORDER BY position LIMIT 1 FOR UPDATE SKIP LOCKED)
+         RETURNING *`, owner, ttlMs);
+      return row ? taskFrom(row) : null;
+    } catch (error) {
+      if (isUniqueViolation(error)) return null;
+      throw error;
+    }
+  }
+
+  async renewTask(id: string, owner: string, ttlMs: number): Promise<boolean> {
+    return this.#changed(
+      `UPDATE harness_tasks SET expires_at = ${NOW_MS} + $3::bigint WHERE id = $1 AND owner = $2 AND state = 'running' RETURNING id`, id, owner, ttlMs);
+  }
+
+  async pauseTask(id: string, owner: string, approval: PendingApproval): Promise<boolean> {
+    return this.#changed(
+      `UPDATE harness_tasks SET state = 'waiting', owner = NULL, expires_at = $3::bigint, approval_id = $4, approval = $5, accepted = NULL
+       WHERE id = $1 AND owner = $2 AND state = 'running' RETURNING id`,
+      id, owner, approval.expiresAt, approval.id, JSON.stringify(approval));
+  }
+
+  async releaseTask(id: string, owner: string): Promise<boolean> {
+    return this.#changed("UPDATE harness_tasks SET state = 'queued', owner = NULL WHERE id = $1 AND owner = $2 AND state = 'running' RETURNING id", id, owner);
+  }
+
+  async closeTask(id: string, owner: string): Promise<boolean> {
+    return this.#changed("UPDATE harness_tasks SET state = 'closed', owner = NULL WHERE id = $1 AND owner = $2 AND state = 'running' RETURNING id", id, owner);
+  }
+
+  async decideTask(approvalId: string, actor: string, accept: boolean): Promise<boolean> {
+    return this.#changed(
+      `UPDATE harness_tasks SET accepted = $3, expires_at = 0
+       WHERE approval_id = $1 AND actor = $2 AND state = 'waiting' AND accepted IS NULL AND expires_at > ${NOW_MS} RETURNING id`,
+      approvalId, actor, accept);
+  }
+
+  async tasksOf(sessionId: string): Promise<Task[]> {
+    return (await this.#rows("SELECT * FROM harness_tasks WHERE session_id = $1 ORDER BY position", sessionId)).map(taskFrom);
+  }
+
+  async waitingTasks(actor: string): Promise<Task[]> {
+    const rows = await this.#rows(
+      `SELECT * FROM harness_tasks WHERE actor = $1 AND state = 'waiting' AND accepted IS NULL AND expires_at > ${NOW_MS} ORDER BY position`, actor);
+    return rows.map(taskFrom);
+  }
+
+  async post({ id, sessionId, from, kind, text }: NewInboxMessage): Promise<void> {
+    for (;;) {
+      const isAdded = await this.#changed(
+        `INSERT INTO harness_inbox
+         SELECT $1, $2, coalesce(max(position), 0) + 1, $3, $4, $5 FROM harness_inbox WHERE session_id = $2
+         ON CONFLICT DO NOTHING RETURNING id`,
+        id, sessionId, from, kind, withoutNulls(text));
+      if (isAdded || (await this.#rows("SELECT id FROM harness_inbox WHERE id = $1", id)).length) return;
+    }
+  }
+
+  async messagesAfter(sessionId: string, position: number): Promise<InboxMessage[]> {
+    const rows = await this.#rows("SELECT * FROM harness_inbox WHERE session_id = $1 AND position > $2 ORDER BY position", sessionId, position);
+    return rows.map(inboxMessageFrom);
+  }
+
   async #changed(sql: string, ...values: unknown[]): Promise<boolean> {
     return (await this.#rows(sql, ...values)).length === 1;
   }
@@ -106,6 +194,10 @@ export class PostgresStore implements Store {
   async #rows(sql: string, ...values: unknown[]): Promise<Record<string, unknown>[]> {
     return (await this.#client.query(sql, values)).rows;
   }
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === UNIQUE_VIOLATION;
 }
 
 function withoutNulls(text: string): string {

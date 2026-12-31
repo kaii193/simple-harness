@@ -6,8 +6,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { Harness, ScriptedModel, SqliteStore } from "../src/index.ts";
 import { storeContract } from "./store-contract.ts";
+import { taskContract } from "./task-contract.ts";
 
 storeContract("sqlite", () => new SqliteStore());
+taskContract("sqlite", () => new SqliteStore());
 
 test("a chat saved in the old format opens, goes on, and is moved to the new format", async (t) => {
   const folder = mkdtempSync(join(tmpdir(), "store-"));

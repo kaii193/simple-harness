@@ -1,7 +1,9 @@
+export * from "./background-helpers.ts";
 export * from "./context.ts";
 export * from "./evals.ts";
 export * from "./events.ts";
 export * from "./harness.ts";
+export type { Inbox, InboxKind, InboxMessage, NewInboxMessage } from "./inbox.ts";
 export * from "./mcp.ts";
 export * from "./model.ts";
 export * from "./policy.ts";
@@ -10,5 +12,6 @@ export * from "./schema.ts";
 export * from "./store.ts";
 export * from "./subagent.ts";
 export type { SummaryOptions } from "./summary.ts";
+export type { NewTask, Task, TaskQueue, TaskState } from "./tasks.ts";
 export * from "./tools.ts";
 export * from "./types.ts";

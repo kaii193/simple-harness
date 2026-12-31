@@ -10,6 +10,7 @@ export const tools = [
     name: "get_order",
     description: "Read one order.",
     parameters: object({ id }, ["id"]),
+    risk: Risk.Read,
     run: ({ id }) => orders.get(id) ?? Promise.reject(new ToolError("no such order")),
   }),
   defineTool({

@@ -1,5 +1,5 @@
 import { type Infer, type ObjectSchema, validate } from "./schema.ts";
-import { type Args, type ModelCall, Risk, type TokenSplit } from "./types.ts";
+import { type Args, type ModelCall, type PendingApproval, Risk, type TokenSplit } from "./types.ts";
 
 /** The tool certainly did not do its job. The message is shown to the model. */
 export class ToolError extends Error {}
@@ -11,6 +11,20 @@ export class ToolError extends Error {}
  */
 export class OutcomeUnknown extends Error {}
 
+export class WaitsForPerson extends Error {
+  readonly approval: PendingApproval;
+
+  constructor(approval: PendingApproval) {
+    super(approval.summary);
+    this.approval = approval;
+  }
+}
+
+export interface PersonDecision {
+  approval: string;
+  accept: boolean;
+}
+
 export interface ToolContext {
   actor: string;
   sessionId: string;
@@ -20,6 +34,7 @@ export interface ToolContext {
   signal: AbortSignal;
   secrets: Readonly<Record<string, string>>;
   budget: Budget;
+  decision?: PersonDecision;
 }
 
 export interface Budget {
@@ -35,13 +50,14 @@ export interface ToolSpec {
 
 export interface Tool<A = any> extends ToolSpec {
   run(args: A, context: ToolContext): unknown;
-  /** Default: Read. May depend on the arguments. */
-  risk?: Risk | ((args: A) => Risk);
+  /** May depend on the arguments. */
+  risk: Risk | ((args: A) => Risk);
   /** True only when repeating the call with the same idempotencyKey is harmless. */
   idempotent?: boolean;
   /** Keep a receipt even for a read. Writes always leave one. */
   record?: boolean;
   checksItself?: boolean;
+  delegates?: boolean;
   /** What a person reads before approving. Built by code, not by the model. */
   summary?(args: A): string;
   timeoutMs?: number;
@@ -54,10 +70,15 @@ export function defineTool<const P extends ObjectSchema>(tool: Omit<Tool<Infer<P
 
 export function riskOf(tool: Tool, args: Args): Risk {
   try {
-    return typeof tool.risk === "function" ? tool.risk(args) : (tool.risk ?? Risk.Read);
+    const risk = typeof tool.risk === "function" ? tool.risk(args) : tool.risk;
+    return isRisk(risk) ? risk : Risk.Irreversible;
   } catch {
     return Risk.Irreversible;
   }
+}
+
+function isRisk(value: unknown): value is Risk {
+  return Object.values(Risk).some((risk) => risk === value);
 }
 
 export class ToolRegistry {
@@ -66,6 +87,7 @@ export class ToolRegistry {
   constructor(tools: Iterable<Tool>) {
     for (const tool of tools) {
       if (this.#tools.has(tool.name)) throw new Error(`duplicate tool: ${tool.name}`);
+      if (typeof tool.risk !== "function" && !isRisk(tool.risk)) throw new Error(`tool ${tool.name} needs a risk: a Risk level or a function that returns one`);
       this.#tools.set(tool.name, tool);
     }
   }

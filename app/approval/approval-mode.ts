@@ -1,10 +1,12 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { Risk, riskPolicy } from "../../src/index.ts";
 
 export const MODES = ["ask", "safe", "all"] as const;
 export type Mode = (typeof MODES)[number];
 
-export const ALWAYS_ASK: ReadonlySet<string> = new Set(["remember", "forget", "run_online_command", "run_program"]);
-const SAFE_TOOLS: ReadonlySet<string> = new Set(["write_file", "edit_file", "run_command"]);
+export const askAboutRisks = riskPolicy({ ask: Risk.Irreversible });
+
+const APPROVED_UP_TO: Readonly<Record<Mode, Risk>> = { ask: Risk.Read, safe: Risk.Personal, all: Risk.Sensitive };
 
 export class ApprovalMode {
   readonly #path: string;
@@ -28,14 +30,9 @@ export class ApprovalMode {
     this.use(MODES[(MODES.indexOf(this.#current) + 1) % MODES.length]!);
   }
 
-  allows(tool: string): boolean {
-    if (ALWAYS_ASK.has(tool)) return false;
-    return this.#current === "all" || (this.#current === "safe" && isSafe(tool));
+  allows(risk: Risk): boolean {
+    return risk <= APPROVED_UP_TO[this.#current];
   }
-}
-
-export function isSafe(tool: string): boolean {
-  return SAFE_TOOLS.has(tool);
 }
 
 function savedIn(path: string): Mode {
