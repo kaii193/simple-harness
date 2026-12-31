@@ -10,5 +10,6 @@ export * from "./schema.ts";
 export * from "./store.ts";
 export * from "./subagent.ts";
 export type { SummaryOptions } from "./summary.ts";
+export type { NewTask, Task, TaskQueue, TaskState } from "./tasks.ts";
 export * from "./tools.ts";
 export * from "./types.ts";

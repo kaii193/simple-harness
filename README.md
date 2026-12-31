@@ -130,6 +130,7 @@ App không tự trừ credit, chỉ đếm token. Lỗi mạng hoặc lỗi serv
 | `store.ts` | Checkpoint, phê duyệt và khoá phiên (SQLite); mỗi lần lưu chỉ ghi thêm tin nhắn mới |
 | `postgres-store.ts` | Như trên nhưng cho nhiều máy: `new PostgresStore(pool)` với `Pool` của gói `pg`, gọi `createTables()` một lần |
 | `mcp.ts` | Nối máy chủ MCP qua stdio, biến tool của nó thành tool của harness; tool luôn phải hỏi trừ khi ghi trong `readOnly` |
+| `tasks.ts` | Hàng đợi việc cho agent chạy nền, lưu trong store: mỗi việc một người nhận, người nhận chết thì giao lại, mỗi lúc chỉ một việc được ghi |
 | `subagent.ts` | Agent con dưới dạng một tool: chung ngân sách token. Gắn `store` thì nó xin duyệt được qua phiên chính và chạy tiếp sau khi tắt app; không có `store` thì việc cần duyệt bị từ chối. Gắn `verifier` thì câu trả lời phải qua kiểm tra; không đạt thì agent chính nhận `complete: false` và lý do |
 | `context.ts` | Chọn phần lịch sử model được thấy |
 | `events.ts` | Log từng bước, che trường nhạy cảm |
