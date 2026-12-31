@@ -89,6 +89,7 @@ export interface Session {
   callCount: number;
   verifyRounds: number;
   failing: { key: string; count: number } | null;
+  asking?: { approval: PendingApproval; accept?: boolean };
   error: string | null;
   version: number;
 }

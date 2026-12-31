@@ -1,5 +1,5 @@
 import { type Infer, type ObjectSchema, validate } from "./schema.ts";
-import { type Args, type ModelCall, Risk, type TokenSplit } from "./types.ts";
+import { type Args, type ModelCall, type PendingApproval, Risk, type TokenSplit } from "./types.ts";
 
 /** The tool certainly did not do its job. The message is shown to the model. */
 export class ToolError extends Error {}
@@ -11,6 +11,20 @@ export class ToolError extends Error {}
  */
 export class OutcomeUnknown extends Error {}
 
+export class WaitsForPerson extends Error {
+  readonly approval: PendingApproval;
+
+  constructor(approval: PendingApproval) {
+    super(approval.summary);
+    this.approval = approval;
+  }
+}
+
+export interface PersonDecision {
+  approval: string;
+  accept: boolean;
+}
+
 export interface ToolContext {
   actor: string;
   sessionId: string;
@@ -20,6 +34,7 @@ export interface ToolContext {
   signal: AbortSignal;
   secrets: Readonly<Record<string, string>>;
   budget: Budget;
+  decision?: PersonDecision;
 }
 
 export interface Budget {
@@ -42,6 +57,7 @@ export interface Tool<A = any> extends ToolSpec {
   /** Keep a receipt even for a read. Writes always leave one. */
   record?: boolean;
   checksItself?: boolean;
+  delegates?: boolean;
   /** What a person reads before approving. Built by code, not by the model. */
   summary?(args: A): string;
   timeoutMs?: number;
