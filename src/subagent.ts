@@ -1,4 +1,5 @@
 import { Harness, type HarnessOptions, type Limits, type RunOptions } from "./harness.ts";
+import { type HelperReport, reportOf, startedOrContinued } from "./helper-session.ts";
 import { type Model, ModelError } from "./model.ts";
 import { type Policy, riskPolicy } from "./policy.ts";
 import { object } from "./schema.ts";
@@ -31,7 +32,8 @@ export function subagentTool({ name, description, model, policy = riskPolicy(), 
     delegates: Boolean(store),
     timeoutMs: maxMs,
     async run({ task }, context) {
-      if (store) return report(await startedOrContinued(helperIn(store, context), task, context));
+      const { idempotencyKey: sessionId, decision = null } = context;
+      if (store) return report(await startedOrContinued(helperIn(store, context), { sessionId, goal: task, decision }, runOptions(context)));
       const temporary = new SqliteStore();
       try {
         return report(await helperIn(temporary, context).run(task, runOptions(context)));
@@ -42,24 +44,11 @@ export function subagentTool({ name, description, model, policy = riskPolicy(), 
   });
 }
 
-async function startedOrContinued(helper: Harness, task: string, context: ToolContext): Promise<RunResult> {
-  const { idempotencyKey: sessionId, decision } = context;
-  const options = runOptions(context);
-  if (!(await helper.store.load(sessionId))) return helper.run(task, { ...options, sessionId });
-  const result = await helper.resume(sessionId, options);
-  if (!decision || result.approval?.id !== decision.approval) return result;
-  return helper.answer(sessionId, decision.approval, decision.accept, options);
-}
-
-function report({ status, text, error, approval, receipts }: RunResult) {
+function report(result: RunResult): HelperReport {
+  const { approval, text, receipts, error, status } = result;
   if (approval) throw new WaitsForPerson(approval);
   if (!text && !receipts.length) throw new ToolError(`the helper gave no answer: ${error ?? status}`);
-  return {
-    answer: text,
-    complete: status === "done",
-    ...(status !== "done" && { problem: error ?? status }),
-    ...(receipts.length && { receipts: receipts.map(({ tool, outcome, result }) => ({ tool, outcome, result })) }),
-  };
+  return reportOf(result);
 }
 
 function runOptions({ actor, secrets, signal }: ToolContext): RunOptions {

@@ -1,7 +1,9 @@
+export * from "./background-helpers.ts";
 export * from "./context.ts";
 export * from "./evals.ts";
 export * from "./events.ts";
 export * from "./harness.ts";
+export type { Inbox, InboxKind, InboxMessage, NewInboxMessage } from "./inbox.ts";
 export * from "./mcp.ts";
 export * from "./model.ts";
 export * from "./policy.ts";

@@ -1,4 +1,5 @@
 import { type Approval, type ApprovalRequest, type ApprovalState, Conflict, digest, type Store } from "./store.ts";
+import { type Inbox, type InboxMessage, inboxMessageFrom, type NewInboxMessage } from "./inbox.ts";
 import { type NewTask, type Task, taskFrom, type TaskQueue } from "./tasks.ts";
 import type { Args, Message, PendingApproval, Session } from "./types.ts";
 
@@ -23,9 +24,12 @@ const TABLES = `
     position BIGSERIAL PRIMARY KEY, id TEXT NOT NULL UNIQUE, session_id TEXT NOT NULL, actor TEXT NOT NULL, goal TEXT NOT NULL,
     writes BOOLEAN NOT NULL, state TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0,
     owner TEXT, expires_at BIGINT NOT NULL DEFAULT 0, approval_id TEXT, approval TEXT, accepted BOOLEAN);
-  CREATE UNIQUE INDEX IF NOT EXISTS harness_tasks_one_writer ON harness_tasks (writes) WHERE writes AND state IN ('running', 'waiting');`;
+  CREATE UNIQUE INDEX IF NOT EXISTS harness_tasks_one_writer ON harness_tasks (writes) WHERE writes AND state IN ('running', 'waiting');
+  CREATE TABLE IF NOT EXISTS harness_inbox (
+    id TEXT PRIMARY KEY, session_id TEXT NOT NULL, position INTEGER NOT NULL, sender TEXT NOT NULL, kind TEXT NOT NULL,
+    body TEXT NOT NULL, UNIQUE (session_id, position));`;
 
-export class PostgresStore implements Store, TaskQueue {
+export class PostgresStore implements Store, TaskQueue, Inbox {
   readonly #client: PostgresClient;
 
   constructor(client: PostgresClient) {
@@ -165,6 +169,22 @@ export class PostgresStore implements Store, TaskQueue {
     const rows = await this.#rows(
       `SELECT * FROM harness_tasks WHERE actor = $1 AND state = 'waiting' AND accepted IS NULL AND expires_at > ${NOW_MS} ORDER BY position`, actor);
     return rows.map(taskFrom);
+  }
+
+  async post({ id, sessionId, from, kind, text }: NewInboxMessage): Promise<void> {
+    for (;;) {
+      const isAdded = await this.#changed(
+        `INSERT INTO harness_inbox
+         SELECT $1, $2, coalesce(max(position), 0) + 1, $3, $4, $5 FROM harness_inbox WHERE session_id = $2
+         ON CONFLICT DO NOTHING RETURNING id`,
+        id, sessionId, from, kind, withoutNulls(text));
+      if (isAdded || (await this.#rows("SELECT id FROM harness_inbox WHERE id = $1", id)).length) return;
+    }
+  }
+
+  async messagesAfter(sessionId: string, position: number): Promise<InboxMessage[]> {
+    const rows = await this.#rows("SELECT * FROM harness_inbox WHERE session_id = $1 AND position > $2 ORDER BY position", sessionId, position);
+    return rows.map(inboxMessageFrom);
   }
 
   async #changed(sql: string, ...values: unknown[]): Promise<boolean> {

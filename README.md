@@ -41,6 +41,24 @@ if (result.approval) {
 result.receipts;  // việc đã thật sự xảy ra, do code ghi
 ```
 
+### Agent con chạy nền
+
+```ts
+const store = new SqliteStore("app.db");                    // hoặc PostgresStore; agent chính và agent con dùng chung
+const helpers = new BackgroundHelpers({ store, model, tools: [readFile, saveFile] });
+helpers.start();
+const harness = new Harness({ store, model, inbox: store, tools: helpers.tools });
+
+for (const { id, summary } of await helpers.approvals(userId)) {
+  await helpers.answer(id, await askPerson(summary), userId);   // hỏi người thật; các agent khác vẫn chạy
+}
+await helpers.stop();                                       // việc dở quay về hàng đợi, lần sau chạy tiếp
+```
+
+- Việc có `may_change` chạy từng cái một; việc khác chỉ có tool `Risk.Read` và chạy cùng lúc.
+- Kết quả về sau khi agent chính đã trả lời xong thì nằm trong inbox tới câu hỏi kế tiếp.
+- Token của agent chạy nền tính riêng cho từng việc theo `limits`, không trừ vào ngân sách của agent chính.
+
 ## Kiến trúc
 
 Harness đứng giữa. AI không bao giờ chạm thẳng vào dữ liệu.
@@ -131,6 +149,8 @@ App không tự trừ credit, chỉ đếm token. Lỗi mạng hoặc lỗi serv
 | `postgres-store.ts` | Như trên nhưng cho nhiều máy: `new PostgresStore(pool)` với `Pool` của gói `pg`, gọi `createTables()` một lần |
 | `mcp.ts` | Nối máy chủ MCP qua stdio, biến tool của nó thành tool của harness; tool luôn phải hỏi trừ khi ghi trong `readOnly` |
 | `tasks.ts` | Hàng đợi việc cho agent chạy nền, lưu trong store: mỗi việc một người nhận, người nhận chết thì giao lại, mỗi lúc chỉ một việc được ghi |
+| `background-helpers.ts` | Agent con chạy nền: AI giao việc bằng `start_task` rồi làm tiếp, `tell_task` để nhắn thêm, `wait_for_tasks` để chờ. Mặc định 3 agent cùng lúc |
+| `inbox.ts` | Hộp thư giữa agent chính và agent con: kết quả, tiến độ, câu hỏi; mỗi tin được đưa đúng một lần |
 | `subagent.ts` | Agent con dưới dạng một tool: chung ngân sách token. Gắn `store` thì nó xin duyệt được qua phiên chính và chạy tiếp sau khi tắt app; không có `store` thì việc cần duyệt bị từ chối. Gắn `verifier` thì câu trả lời phải qua kiểm tra; không đạt thì agent chính nhận `complete: false` và lý do |
 | `context.ts` | Chọn phần lịch sử model được thấy |
 | `events.ts` | Log từng bước, che trường nhạy cảm |

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { hostname } from "node:os";
 import { DatabaseSync } from "node:sqlite";
+import { type Inbox, type InboxMessage, inboxMessageFrom, type NewInboxMessage } from "./inbox.ts";
 import { type NewTask, type Task, taskFrom, type TaskQueue } from "./tasks.ts";
 import type { Args, Message, PendingApproval, Session, Status } from "./types.ts";
 
@@ -58,7 +59,7 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value) ?? "null";
 }
 
-export class SqliteStore implements Store, TaskQueue {
+export class SqliteStore implements Store, TaskQueue, Inbox {
   readonly #db: DatabaseSync;
   readonly #now: () => number;
 
@@ -81,6 +82,9 @@ export class SqliteStore implements Store, TaskQueue {
         position INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, session_id TEXT NOT NULL, actor TEXT NOT NULL,
         goal TEXT NOT NULL, writes INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0,
         owner TEXT, expires_at INTEGER NOT NULL DEFAULT 0, approval_id TEXT, approval TEXT, accepted INTEGER);
+      CREATE TABLE IF NOT EXISTS inbox (
+        id TEXT PRIMARY KEY, session_id TEXT NOT NULL, position INTEGER NOT NULL, sender TEXT NOT NULL, kind TEXT NOT NULL,
+        body TEXT NOT NULL, UNIQUE (session_id, position));
     `);
   }
 
@@ -225,6 +229,17 @@ export class SqliteStore implements Store, TaskQueue {
   async waitingTasks(actor: string): Promise<Task[]> {
     return this.#db.prepare("SELECT * FROM tasks WHERE actor = ? AND state = 'waiting' AND accepted IS NULL AND expires_at > ? ORDER BY position")
       .all(actor, this.#now()).map(taskFrom);
+  }
+
+  async post({ id, sessionId, from, kind, text }: NewInboxMessage): Promise<void> {
+    this.#db.prepare(
+      `INSERT OR IGNORE INTO inbox
+       SELECT ?, ?, coalesce(max(position), 0) + 1, ?, ?, ? FROM inbox WHERE session_id = ?`).run(id, sessionId, from, kind, text, sessionId);
+  }
+
+  async messagesAfter(sessionId: string, position: number): Promise<InboxMessage[]> {
+    return this.#db.prepare("SELECT * FROM inbox WHERE session_id = ? AND position > ? ORDER BY position").all(sessionId, position)
+      .map(inboxMessageFrom);
   }
 
   /** For dashboards and for finding runs to resume after a restart. */

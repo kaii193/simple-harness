@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type NewTask, type PendingApproval, Risk, type TaskQueue } from "../src/index.ts";
+import { type NewTask, type PendingApproval, type Inbox, Risk, type TaskQueue } from "../src/index.ts";
 
 const MINUTE = 60_000;
 const newTask = (changes: Partial<NewTask> = {}): NewTask =>
@@ -10,7 +10,19 @@ const newTask = (changes: Partial<NewTask> = {}): NewTask =>
 const approvalFor = (id: string, ttlMs = MINUTE): PendingApproval =>
   ({ id, tool: "save", risk: Risk.Sensitive, summary: "Save?", expiresAt: Date.now() + ttlMs });
 
-export function taskContract(name: string, open: () => Promise<TaskQueue> | TaskQueue): void {
+export function taskContract(name: string, open: () => Promise<TaskQueue & Inbox> | TaskQueue & Inbox): void {
+  test(`${name}: inbox messages keep their order without gaps, and posting one twice changes nothing`, async () => {
+    const inbox = await open();
+    const post = (id: string, sessionId = "chat") => inbox.post({ id, sessionId, from: "t", kind: "note", text: `text ${id}` });
+    await Promise.all(Array.from({ length: 12 }, (_, at) => post(`${at}`)));
+    await post("3");
+    await post("other", "other chat");
+    const messages = await inbox.messagesAfter("chat", 0);
+    assert.deepEqual(messages.map(({ position }) => position), Array.from({ length: 12 }, (_, at) => at + 1));
+    assert.equal(new Set(messages.map(({ text }) => text)).size, 12);
+    assert.deepEqual(await inbox.messagesAfter("chat", 11), messages.slice(11));
+  });
+
   test(`${name}: tasks are given out in order, each to one worker, and adding one twice changes nothing`, async () => {
     const queue = await open();
     const [first, second] = [newTask(), newTask()];
